@@ -1,0 +1,53 @@
+#!/bin/sh
+# Play the game Hookshot Builder made, the way a game folder's own launcher does: the game
+# is <folder>/bin/hookshot, and this finds the folder.
+#
+#   hookshot                HOOKSHOT_GAME from @SYSCONF@/hookshot.conf, else the folder the
+#                           builder last wrote (~/.config/hookshot/builder.ini: out=)
+#   hookshot <folder>       the game built in that folder
+#
+# builder/linux/hookshot-launch is upstream's own Play: it clears the builder's environment
+# (so the game does not inherit the build's variables) and starts bin/hookshot.  It answers a
+# missing game with a desktop dialog, which in a terminal is a window nobody asked for, so the
+# folder is checked here first and said in one line -- the same words, on stderr, no dialog:
+#
+#   hookshot-build --nup "<your game>.nup" --out "<folder>"
+set -eu
+
+TOOLS=@TOOLS@
+SYSCONF=@SYSCONF@
+
+for f in "$SYSCONF/hookshot.conf" "${XDG_CONFIG_HOME:-$HOME/.config}/hookshot/hookshot.conf"; do
+	[ -r "$f" ] || continue
+	# shellcheck source=/dev/null
+	. "$f"
+done
+
+folder=${1:-}
+[ -n "$folder" ] || folder=${HOOKSHOT_GAME:-}
+if [ -z "$folder" ]; then
+	# the last out= line, as the builder keeps the last value it wrote (hookshot-launch's own
+	# rule, applied here so a missing folder is said before anything is asked of a desktop)
+	ini=${XDG_CONFIG_HOME:-$HOME/.config}/hookshot/builder.ini
+	if [ -f "$ini" ]; then
+		while IFS= read -r line || [ -n "$line" ]; do
+			case $line in out=*) folder=${line#out=} ;; esac
+		done < "$ini"
+	fi
+fi
+
+if [ -z "$folder" ]; then
+	echo "Hookshot: no built game to start. Build one first:" >&2
+	echo "  hookshot-build --nup \"<your game>.nup\" --out \"<folder>\"" >&2
+	echo "or name the folder (hookshot <folder>), or set HOOKSHOT_GAME in @SYSCONF@/hookshot.conf." >&2
+	exit 1
+fi
+
+# ready, as upstream's launcher defines it: the built image and the game in it
+if [ ! -f "$folder/image.bin" ] || { [ ! -x "$folder/bin/hookshot" ] && [ ! -f "$folder/hookshot" ]; }; then
+	echo "Hookshot: no built game to start in $folder (image.bin and bin/hookshot are what a" \
+		"built folder holds). Build it with hookshot-build, or pass another folder." >&2
+	exit 1
+fi
+
+exec "$TOOLS/builder/linux/hookshot-launch" "$folder"

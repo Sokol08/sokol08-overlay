@@ -1,0 +1,18 @@
+[Desktop Entry]
+Type=Application
+Name=Hookshot Builder
+GenericName=Game builder
+Comment=Rebuilds The Legend of Zelda: Ocarina of Time from your own copy of the game
+Exec=@PYTHON@ -I -B @TOOLS@/builder/linux/hookshot_builder.py
+Icon=hookshot
+Terminal=false
+Categories=Game;
+Keywords=zelda;ocarina of time;recompilation;switch;
+Actions=Play;
+
+# The window is the builder (it needs dev-lang/python[tk]); Play starts what it built -- the
+# same game folder /usr/bin/hookshot starts.
+[Desktop Action Play]
+Name=Play the built game
+Exec=@BINDIR@/hookshot
+Icon=hookshot

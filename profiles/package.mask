@@ -1,1 +1,9 @@
 # package.mask
+
+# games-emulation/hookshot: the live ebuild is upstream's development branch -- the pipeline
+# as it is being written, with no release behind it.  It is here to test a fix against, not to
+# play a game with: a build of a real dump takes tens of GB and tens of minutes, and a branch
+# that moves under it gives no guarantee about the game that comes out.  The release ebuilds
+# (3.0.2) carry the same tree of a tag, which is what should be installed.
+# (2026-12-04)
+=games-emulation/hookshot-9999

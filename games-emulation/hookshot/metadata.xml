@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE pkgmetadata SYSTEM "https://www.gentoo.org/dtd/metadata.dtd">
+<pkgmetadata>
+	<maintainer type="person">
+		<email>sokol08@users.noreply.github.com</email>
+		<name>Sokol08</name>
+	</maintainer>
+	<upstream>
+		<remote-id type="github">ItsNotRexed/Hookshot</remote-id>
+	</upstream>
+	<longdescription lang="en">
+		Hookshot recompiles The Legend of Zelda: Ocarina of Time (Nintendo Switch) for PC:
+		it lifts the game's ARM64 code out of the player's own copy of the game and
+		compiles it as native x86-64, running it on a Vulkan back end with Hookshot's own
+		emulated system calls.  This package installs the Builder -- the pipeline -- under
+		/usr/share/hookshot, the same read-only tree the upstream AppImage mounts, plus
+		/usr/bin/hookshot-build and /usr/bin/hookshot.
+
+		No game data is in the source or can be: the code of the game comes from the
+		player's own dump (a .nup package), so the build runs on the player's machine, in
+		the player's work folder, and nothing of it is in the package or the vdb.
+	</longdescription>
+	<use>
+		<flag name="chunk-opt">Compile every lifted chunk of the game at
+			HOOKSHOT_CHUNK_LEVEL (-O2) rather than the pipeline's -O1, with the chunks cut
+			into parts so the compile stays fair in memory.  Off: upstream's default.</flag>
+		<flag name="native-march">Let the pipeline build the game for this machine
+			(-march=native on a CPU with AVX2, RX_MARCH unset).  Off: RX_MARCH=x86-64, the
+			portable baseline for a CPU that has no AVX2.</flag>
+		<flag name="pgo">Install Hookshot's own play profile of the Vulkan back end
+			(assets/profiles/hookshot_vk.profdata.xz), which the pipeline applies as
+			RX_VK_PGO when this clang can read it.</flag>
+		<flag name="prompts">Install the packages the gamepad button prompts are drawn with
+			(dev-python/fonttools, dev-python/pillow, dev-python/astc-encoder-py,
+			dev-python/texture2ddecoder, dev-python/archspec).  Off: the game keeps the
+			Switch's own controller icons, which is upstream's own fallback.</flag>
+		<flag name="dlss">Say that NVIDIA DLSS is wanted on this machine: nothing is
+			downloaded, and the build still needs --fetch-ngx-sdk --accept-nvidia-license,
+			for NVIDIA's SDK under NVIDIA's licence.</flag>
+		<flag name="fsr4">Build the game's Vulkan back end with AMD FSR 4 (HOOKSHOT_FSR=1,
+			--fsr).  AMD's API headers (MIT) are in the package; AMD's own runtime is
+			Windows-only and is the player's, under AMD's licence.</flag>
+		<flag name="xess">Say that Intel XeSS is wanted on this machine: nothing is
+			downloaded, and the build still needs --fetch-xess-runtime
+			--accept-intel-license for Intel's libxess.dll.</flag>
+		<flag name="desktop-entry">Install the menu entry and icon (the builder window,
+			which needs dev-lang/python[tk]).</flag>
+	</use>
+</pkgmetadata>

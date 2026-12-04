@@ -9,3 +9,6 @@
 /updateManifest.sh
 /.claude/
 /.idea/
+
+# opencode runtime (сессии/панель root, не для репозитория)
+.opencode/

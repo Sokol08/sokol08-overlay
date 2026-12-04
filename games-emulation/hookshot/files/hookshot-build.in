@@ -1,0 +1,99 @@
+#!/bin/sh
+# Hookshot Builder's command line, as installed by Gentoo: nx2/make_game.py, with its tools
+# read-only in @TOOLS@ and its work folder somewhere a system install may write.
+#
+#   hookshot-build --check --nup <your game>.nup      which dump this is; nothing is built
+#   hookshot-build --nup <your game>.nup --out <dir>  build the game into <dir>
+#   hookshot-build --update <dir>                     build that folder again (its own Update)
+#   hookshot-build --launch <dir>                     start the game built in <dir>
+#   hookshot-build --play [<dir>]                     the same, the builder's Play button
+#   hookshot-build --help                             every switch, from Hookshot itself
+#
+# What this wrapper adds to the engine is only what a /usr install needs (the work folder,
+# HOOKSHOT_TOOLS) and the knobs of @SYSCONF@/hookshot.conf.  The engine without them is
+#   python3 -I -B @TOOLS@/nx2/make_game.py
+# which is what to type when a knob in that file is suspected.  The game folder's own
+# launcher (built into it as <dir>/hookshot) calls this file through the builder= line of
+# the folder's hookshot_version.txt, which is why --launch and --play are understood here.
+set -eu
+
+TOOLS=@TOOLS@
+SYSCONF=@SYSCONF@
+PY=${HOOKSHOT_PYTHON:-python3}
+
+# ---- the configuration: what this build's USE flags decided, then the machine's, then the
+# user's; a variable already in the environment is what the last file's ${VAR:-} keeps ----
+for f in "$SYSCONF/hookshot.defaults" "$SYSCONF/hookshot.conf" \
+         "${XDG_CONFIG_HOME:-$HOME/.config}/hookshot/hookshot.conf"; do
+	[ -r "$f" ] || continue
+	# shellcheck source=/dev/null
+	. "$f"
+done
+
+# ---- the work folder.  nx2/kit.py falls back to <tools>/work, and /usr is not writable:
+# without this the first thing a build does is fail to mkdir inside the system tree ----
+: "${OOT_WORK:=${HOOKSHOT_WORK:-${XDG_CACHE_HOME:-$HOME/.cache}/hookshot-builder}}"
+if ! mkdir -p -- "$OOT_WORK" 2>/dev/null; then
+	echo "hookshot-build: cannot create the work folder $OOT_WORK (HOOKSHOT_WORK in @SYSCONF@/hookshot.conf)" >&2
+	exit 1
+fi
+export OOT_WORK
+
+# ---- which tools these are: make_game.py puts a launcher into the game folder only when
+# HOOKSHOT_TOOLS names a packaged builder (nx2/make_game.py:3262), and writes this file's
+# path into the folder's hookshot_version.txt as builder= (nx2/make_game.py:3410) ----
+export HOOKSHOT_TOOLS=$TOOLS
+: "${HOOKSHOT_BUILDER_EXE:=@BINDIR@/hookshot-build}"
+export HOOKSHOT_BUILDER_EXE
+
+# ---- the knobs.  HOOKSHOT_MARCH is ours (the config file is one language for everything);
+# RX_MARCH is Hookshot's own name for it, and empty means "ask this CPU" -- what upstream
+# does by default: on a CPU with AVX2 it compiles the game -march=native and reuses its
+# third-party objects built for x86-64-v3 (nx2/build.py:1201-1235).  Everything else below
+# is read by Hookshot itself out of the environment under exactly this name. ----
+: "${RX_MARCH:=${HOOKSHOT_MARCH:-}}"
+export RX_MARCH
+for name in HOOKSHOT_CHUNK_OPT HOOKSHOT_CHUNK_LEVEL HOOKSHOT_CHUNK_PART_MB \
+            HOOKSHOT_SPLIT_GIANTS HOOKSHOT_LIGHT_PASSES HOOKSHOT_HOT_LIST \
+            HOOKSHOT_JOBS HOOKSHOT_LIFT_JOBS HOOKSHOT_MEM_LIMIT_GB \
+            HOOKSHOT_MEM_RESERVE_GB HOOKSHOT_KEEP_BUILD_FILES; do
+	eval ": \${$name:=}"
+	export "$name"
+done
+
+# ---- AMD FSR 4: USE=fsr4 says this installation wants it.  --fsr compiles gpu/vk/vk_fsr4.cpp
+# against the MIT headers that come with the package (third_party/fidelityfx), so it needs
+# no download and no licence accepted here; the player's own switch is still --no-fsr ----
+case " $* " in
+	*" --fsr "*|*" --no-fsr "*) ;;
+	*) [ "${HOOKSHOT_FSR:-0}" = 1 ] && set -- "$@" --fsr ;;
+esac
+# DLSS and XeSS are never added here: both are the player's, under their own licences, and
+# their flags (--fetch-ngx-sdk --accept-nvidia-license, --fetch-xess-runtime
+# --accept-intel-license) are how that acceptance is said.  @SYSCONF@/hookshot.conf has them.
+
+# --launch/--play name the game folder, not the pipeline, so they go to the launcher: it is
+# upstream's own Play (builder/linux/hookshot-launch, through the /usr/bin/hookshot wrapper,
+# which checks the folder and says in one line what is missing instead of opening a desktop
+# dialog).  A bare folder argument means the same, as the AppImage's does.
+case "${1:-}" in
+	--launch|--play)
+		shift
+		exec "@BINDIR@/hookshot" "$@"
+		;;
+esac
+if [ $# -eq 1 ] && [ -d "$1" ] && [ -f "$1/image.bin" ]; then
+	exec "@BINDIR@/hookshot" "$1"
+fi
+
+if [ $# -eq 0 ]; then
+	sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//'
+	echo
+	echo "Hookshot's own window (the builder with the Play button) needs dev-lang/python[tk]:"
+	echo "  $PY -I -B @TOOLS@/builder/linux/hookshot_builder.py"
+	exit 2
+fi
+
+# -I: an isolated interpreter, the way AppRun runs it (no PYTHONPATH, no user site-packages);
+# -B: no __pycache__ next to the tools in /usr.  Everything else is Hookshot's.
+exec "$PY" -I -B "$TOOLS/nx2/make_game.py" "$@"
