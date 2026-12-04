@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE pkgmetadata SYSTEM "https://www.gentoo.org/dtd/metadata.dtd">
+<pkgmetadata>
+	<maintainer type="person">
+		<email>sokol08@users.noreply.github.com</email>
+		<name>Sokol08</name>
+	</maintainer>
+	<upstream>
+		<remote-id type="pypi">astc-encoder-py</remote-id>
+		<remote-id type="github">K0lb3/astc-encoder-py</remote-id>
+	</upstream>
+	<longdescription lang="en">
+		Python bindings for AMD's astc-encoder.  Hookshot (games-emulation/hookshot)
+		compresses the gamepad button-prompt icons it draws in nx2/prompt_assets.py with
+		it; the extension module compiled here is chosen from the host CPU through
+		dev-python/archspec (_encoder_avx2 on this machine).
+	</longdescription>
+</pkgmetadata>

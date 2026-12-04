@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE pkgmetadata SYSTEM "https://www.gentoo.org/dtd/metadata.dtd">
+<pkgmetadata>
+	<maintainer type="person">
+		<email>sokol08@users.noreply.github.com</email>
+		<name>Sokol08</name>
+	</maintainer>
+	<upstream>
+		<remote-id type="pypi">archspec</remote-id>
+		<remote-id type="github">archspec/archspec</remote-id>
+	</upstream>
+	<longdescription lang="en">
+		CPU/microarchitecture query library from the Spack project.  Needed by
+		dev-python/astc-encoder-py at build time (it picks the vectorised extension from
+		host features) and at run time, and pinned by Hookshot's
+		nx2/prompt_requirements.txt.
+	</longdescription>
+</pkgmetadata>

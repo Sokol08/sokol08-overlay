@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE pkgmetadata SYSTEM "https://www.gentoo.org/dtd/metadata.dtd">
+<pkgmetadata>
+	<maintainer type="person">
+		<email>sokol08@users.noreply.github.com</email>
+		<name>Sokol08</name>
+	</maintainer>
+	<upstream>
+		<remote-id type="pypi">capstone</remote-id>
+		<remote-id type="github">capstone-engine/capstone</remote-id>
+	</upstream>
+	<longdescription lang="en">
+		Python bindings of the Capstone disassembler, packaged from PyPI at the version
+		Hookshot pins (games-emulation/hookshot: nx2/lift.py disassembles the lifted
+		AArch64 code of the game through it).  The C library is not vendored: the
+		bindings load dev-libs/capstone:0/5 from the system library path, the way the
+		bindings' own loader supports (LIBCAPSTONE_PATH, then the package lib/, then
+		/usr/lib64).
+	</longdescription>
+</pkgmetadata>

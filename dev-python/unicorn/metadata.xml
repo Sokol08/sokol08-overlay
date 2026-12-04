@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE pkgmetadata SYSTEM "https://www.gentoo.org/dtd/metadata.dtd">
+<pkgmetadata>
+	<maintainer type="person">
+		<email>sokol08@users.noreply.github.com</email>
+		<name>Sokol08</name>
+	</maintainer>
+	<upstream>
+		<remote-id type="pypi">unicorn</remote-id>
+		<remote-id type="github">unicorn-engine/unicorn</remote-id>
+	</upstream>
+	<longdescription lang="en">
+		Python bindings of the Unicorn CPU emulator engine, built from the PyPI sdist
+		that also carries the engine's own C sources.  Hookshot
+		(games-emulation/hookshot) uses it as the emulator side of its AArch64 lifter
+		(nx2/lift.py; the emulated checks are nx2/test_insn.py and nx2/test_leaf.py).
+		The engine compiled here lives in
+		.../unicorn/lib/libunicorn.so.2, one shared engine for every built interpreter.
+	</longdescription>
+</pkgmetadata>

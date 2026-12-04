@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE pkgmetadata SYSTEM "https://www.gentoo.org/dtd/metadata.dtd">
+<pkgmetadata>
+	<maintainer type="person">
+		<email>sokol08@users.noreply.github.com</email>
+		<name>Sokol08</name>
+	</maintainer>
+	<upstream>
+		<remote-id type="pypi">texture2ddecoder</remote-id>
+		<remote-id type="github">K0lb3/texture2ddecoder</remote-id>
+	</upstream>
+	<longdescription lang="en">
+		Python bindings for Perfare's Texture2DDecoder: the block decoders the Game-Brew
+		tools use (ASTC, ETC1/ETC2, BC1-BC7, PVRTC, ATC).  Hookshot (games-emulation/hookshot)
+		reads the game's UI textures and its own redrawn button prompts back with it
+		(nx2/prompt_assets.py); dev-python/astc-encoder-py is the encoding half of that
+		round trip.  Decoding is what Hookshot needs, encoding is what it does with the
+		other package, which is why both are here and neither is a copy of the other.
+	</longdescription>
+</pkgmetadata>
