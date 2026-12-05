@@ -262,7 +262,7 @@ src_configure() {
 		--disable-ffplay
 		--disable-debug
 		--disable-doc
-		--disable-ptx-compression
+		--disable-shader-compression
 		--disable-sdl2
 		--disable-libxcb
 		--disable-xlib
