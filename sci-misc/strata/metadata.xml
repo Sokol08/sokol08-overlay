@@ -1,0 +1,73 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE pkgmetadata SYSTEM "https://www.gentoo.org/dtd/metadata.dtd">
+<pkgmetadata>
+	<!-- No <maintainer>: a personal overlay (github.com/Sokol08/sokol08-overlay), not a
+	     Gentoo package, and no proxy-maintainer has adopted it. Nobody's address is
+	     invented here; if this is ever upstreamed to an official overlay, it needs one
+	     (the Gentoo convention would be the proxy-maintainers project). -->
+	<longdescription lang="en">
+		Strata is a local LLM inference engine for GGUF Flash-Next/MoE models, with an
+		OpenAI/Anthropic-compatible API server, a python terminal (the strata command:
+		models, launch, monitor, bench) and a tauri desktop shell.
+
+		This package is an overlay build for ONE machine (RX 7900 XTX / gfx1100 on
+		znver4, ROCm installed under /usr), so it differs from ::pf4public's build in
+		three ways: the engine is compiled native (-DSTRATA_PORTABLE=OFF, not the AVX2
+		baseline meant for many CPUs), the HIP device code is compiled at -O3 instead of
+		the -O2 CMake would otherwise append after the eclass flags, and USE=vision
+		builds and ships the two picture readers (strata-vision for the CPU,
+		strata-vision-hip for the GPU) that ::pf4public's packages do not have at all -
+		without them the engine reports "this engine has no picture reader: pictures
+		off". The engine is installed as an engine component under
+		/usr/lib64/strata/components/engine, in the same layout as ::pf4public's, so the
+		component store, the run configs and the model folders of that package keep
+		working across the switch (unmerge it first: both packages own /usr/bin/strata).
+	</longdescription>
+	<upstream>
+		<remote-id type="github">Niko1221/Strata</remote-id>
+		<bugs-to>https://github.com/Niko1221/Strata/issues</bugs-to>
+		<changelog>https://github.com/Niko1221/Strata/releases</changelog>
+	</upstream>
+	<use>
+		<flag name="build-online">Permit the network at build time: the desktop host UI
+			(app/host) is built with npm install, which has no offline mode, and without a
+			locally generated crate archive in DISTDIR the 526 crates of the tauri shell's
+			Cargo.lock are vendored with cargo vendor --locked during src_unpack instead.
+			Required by desktop.</flag>
+		<flag name="cuda">Build the engine for NVIDIA GPUs (CMake STRATA_ENABLE_CUDA).
+			Mutually exclusive with hip; the CUDA branch of this ebuild is carried over
+			from ::pf4public and is not exercised on this AMD box.</flag>
+		<flag name="desktop">Build and install the tauri desktop shell (app/desktop, a
+			Rust shell plus the node host UI) with its menu entry, and stage its Control
+			component from the terminal's python sources.</flag>
+		<flag name="hip">Build the engine for AMD GPUs through HIP
+			(CMake STRATA_ENABLE_HIP, wave32 RDNA only: the targets are AMDGPU_TARGETS
+			intersected with engine/cmake/hip_backend.cmake's list, every gfx9xx CDNA
+			part being a CMake error). Provides the ROCm runtime the engine component
+			links against instead of bundling it.</flag>
+		<flag name="old-cpu">Compile ggml-cpu (which computes the CPU expert rows) for
+			an older x86 floor, CMake STRATA_ISA_FLOOR=avx, instead of the native
+			-march build of this host. Mutually exclusive with the native build.</flag>
+		<flag name="python">Install the terminal: the strata command, the API server,
+			the model installer, under /usr/lib64/strata with its data and tools closure.
+			On by default, because an engine component can only be started through it
+			(engine_component.py resolves component:strata-engine and never searches
+			PATH); without it the install is the C++ diagnostic tools and no engine.</flag>
+		<flag name="test">Build the engine's own test suite (CMake STRATA_BUILD_TESTS,
+			which defaults to ON for a release tarball) and run it with ctest; most GPU
+			and model cases skip themselves.</flag>
+		<flag name="tui">Pull the python packages strata launch and strata monitor draw
+			their screens with (dev-python/rich, dev-python/textual); without them the
+			same commands print plain lines.</flag>
+		<flag name="vision">Build the picture reader of the multimodal path, which is a
+			CMake project of its own (terminal/tools/vision: Strata's Qwen vision tower,
+			no llama.cpp, no mtmd, no ggml), and put BOTH programs - the CPU
+			strata-vision and the GPU strata-vision-hip compiled for the selected
+			gfx targets - into the engine component, where the runtime looks for them,
+			together with the vision keys of BUILD.json. On by default: it is the reason
+			this package exists here; USE=-vision ships a text-only package like
+			::pf4public does. Requires hip. Upstream state for the record: the GPU reader
+			has not been run on an RDNA3 card, and the runtime falls back to the CPU
+			reader when it does not start.</flag>
+	</use>
+</pkgmetadata>

@@ -1,0 +1,120 @@
+#!/bin/sh
+# Gentoo launcher for @WHAT@ (@NAME@ @PV@).
+#
+# WHY THIS FILE EXISTS
+# Strata keeps everything it writes in one per-user folder, $XDG_DATA_HOME/strata
+# (components/, install/, app-settings.json, shell-prefs.json, logs/), and it
+# derives that whole folder from STRATA_COMPONENTS_DIR: <components>/../install is
+# where setup.py writes run configs, logs and third_party/, <components>/../app-settings.json
+# is the desktop's settings file, and so on. So the packaged, read-only engine
+# store cannot be announced through that variable: pointing it at @SYSCOMPS@ sent
+# every write of Strata into /usr (PF4Public/gentoo-overlay#533, Niko1221/Strata#5591).
+# Instead this launcher links each packaged engine into the user's own component
+# store and hands over; nothing is exported system-wide and there is no env.d.
+#
+# ROCm: on this box ROCm is installed under /usr (/usr/lib64/**, /usr/include,
+# headers and CMake configs in /usr/lib64/cmake; /opt/rocm does NOT exist), so the
+# launcher touches no ROCm variable at all - the engine resolves its HIP libraries
+# through the loader's system paths (a component that bundles its own .so carries
+# $ORIGIN in its RUNPATH). Exporting ROCM_PATH/HIP_PATH/LD_LIBRARY_PATH here would
+# only move the answer to launch time and break the /opt/rocm case for everyone else.
+#
+# picture reader (vision): the launcher does NOT choose it and must not. The choice
+# belongs to the engine component: strata-vision / strata-vision-hip live DIRECTLY
+# in the engine folder, strata_control/vision_reader.py find() looks for them there,
+# and choose() gates the GPU reader on BUILD.json vision_archs (else engine-component.json
+# archs). This launcher's job is to make that folder reachable and never to break it,
+# which is why it links the whole engine directory (and repairs stale links, below).
+# STRATA_VISION_STATUS=1 prints, per packaged engine, which readers and which archs
+# it carries (read-only diagnostic; launcher-local, not a Strata setting).
+set -u
+
+if [ "$(id -u)" = 0 ] && [ "${STRATA_ALLOW_ROOT:-}" != 1 ]; then
+	echo "@NAME@: refusing to run as root. Strata writes per-user files, and a root run leaves" >&2
+	echo "@NAME@: files your own user cannot open. Run it as your own user (STRATA_ALLOW_ROOT=1 overrides)." >&2
+	exit 1
+fi
+
+syscomps="@SYSCOMPS@"
+store="$syscomps/engine"
+
+# the variable an older sci-misc/strata exported system-wide (/etc/env.d/90strata):
+# still set in a session that predates the upgrade. It names the read-only store, so
+# nothing could be written there; Strata's default per-user store is used instead.
+case ${STRATA_COMPONENTS_DIR:-} in
+	"$syscomps"|"$syscomps"/)
+		echo "@NAME@: ignoring STRATA_COMPONENTS_DIR=$STRATA_COMPONENTS_DIR (the read-only system store, set by an older sci-misc/strata; log out and in again to clear it)" >&2
+		unset STRATA_COMPONENTS_DIR
+		;;
+esac
+
+components="${STRATA_COMPONENTS_DIR:-${XDG_DATA_HOME:-${HOME:?HOME is not set}/.local/share}/strata/components}"
+engines="$components/engine"
+
+# The data folder (models, docs; for this user ~/Документы/Strata) is left to the
+# control itself: strata_control/discovery.py remembers the folder in the settings
+# files and otherwise looks for <Documents>/Strata, taking Documents from
+# XDG_DOCUMENTS_DIR (discovery.py:67-90, :294-305). A plain `su`/ssh/cron session
+# has no XDG_DOCUMENTS_DIR, so on a localized desktop the fallback would be the
+# literal ~/Documents. Only when the variable is unset, fill it in from the user's
+# own XDG configuration; STRATA_DATA_DIR is NOT invented here - it is a search hint
+# for install/ folders and the user may already have their own meaning for it.
+if [ -z "${XDG_DOCUMENTS_DIR:-}" ]; then
+	udirs="${XDG_CONFIG_HOME:-${HOME}/.config}/user-dirs.dirs"
+	if [ -f "$udirs" ]; then
+		docs=$(sed -n 's/^XDG_DOCUMENTS_DIR="\$HOME\/\(.*\)"$/\1/p' "$udirs" 2>/dev/null | head -n 1)
+		[ -n "$docs" ] && [ -d "${HOME}/${docs}" ] && export XDG_DOCUMENTS_DIR="${HOME}/${docs}"
+	fi
+fi
+
+if [ -d "$store" ]; then
+	# a link this launcher made earlier for an engine folder the package no longer
+	# ships (a revbump renames it only when the engine version changes)
+	for link in "$engines"/*; do
+		[ -L "$link" ] || continue
+		case $(readlink "$link") in
+			"$store"/*) [ -e "$link" ] || rm -f "$link" ;;
+		esac
+	done
+	# every packaged engine, as a link in the user's store. A real folder there (an
+	# engine `strata update` installed) is never touched. The dangling-link case is
+	# the one that used to break the store: after unmerging the package that owned
+	# the target (e.g. the ::pf4public engine under the very same name), the old link
+	# stays in the store, blocks our link for that name, and Strata then finds an
+	# engine folder that does not exist. Such a link is replaced by the packaged one,
+	# with a line on stderr so the user sees why the engine changed.
+	for pkg in "$store"/*/; do
+		pkg=${pkg%/}
+		[ -f "$pkg/engine-component.json" ] || continue
+		dest="$engines/${pkg##*/}"
+		if [ -L "$dest" ] && [ ! -e "$dest" ]; then
+			echo "@NAME@: $dest is a link to a folder that no longer exists; relinking it to $pkg" >&2
+			rm -f "$dest"
+		fi
+		if [ ! -e "$dest" ] && [ ! -L "$dest" ]; then
+			mkdir -p "$engines" && ln -s "$pkg" "$dest" \
+				|| echo "@NAME@: cannot link $pkg into $engines; Strata will not find the packaged engine" >&2
+		fi
+	done
+fi
+
+# read-only vision diagnostic (STRATA_VISION_STATUS=1): what the packaged components
+# can actually read. Missing strata-vision/-hip or a BUILD.json without vision_archs
+# means pictures are off for that engine (vision_reader.py: choose() -> "none").
+if [ "${STRATA_VISION_STATUS:-}" = 1 ] && [ -d "$store" ]; then
+	for pkg in "$store"/*/; do
+		pkg=${pkg%/}
+		[ -f "$pkg/engine-component.json" ] || continue
+		echo "@NAME@: engine ${pkg##*/}" >&2
+		for reader in strata-vision strata-vision-hip strata-vision-sycl; do
+			[ -f "$pkg/$reader" ] && echo "@NAME@:   reader $reader" >&2
+		done
+		if [ -f "$pkg/BUILD.json" ]; then
+			echo "@NAME@:   BUILD.json: $(tr -d '\n ' < "$pkg/BUILD.json")" >&2
+		else
+			echo "@NAME@:   BUILD.json: MISSING (the control cannot gate vision_archs)" >&2
+		fi
+	done
+fi
+
+exec "@TARGET@" "$@"

@@ -1,0 +1,33 @@
+# Обновления ставит Portage: дефолтный feed у движка и updater-эндпоинты tauri-приложения
+# обнуляются.  МЕХАНИЗМ остаётся: подписанный фид по-прежнему принимается (update_keys.json /
+# STRATA_UPDATE_FEED), убирается только дефолтный URL.
+#
+# = pf4public files/strata-disable-updater.patch (обе хунки), перегенерировано под v0.2.28:
+# путь терминала в 0.2.16+ переехал strata_cli/update_cmd.py -> terminal/strata_cli/update_cmd.py
+# (DEFAULT_FEED :35), endpoints tauri :69-71.  Наш 0.2.15-аналог (sci-ml/strata/files/
+# strata-0.2.15-disable-updater.patch) содержал только python-половину - для 0.2.28 с USE=desktop
+# нужны обе, поэтому выбрана версия pf4public, а не 0.2.15.
+--- a/terminal/strata_cli/update_cmd.py
++++ b/terminal/strata_cli/update_cmd.py
+@@ -32,7 +32,7 @@
+ 
+ #: Where the feed is read when nothing else is set: the files of the latest GitHub release of Niko1221/Strata (the same folder the
+ #: one-line installers use). Only a feed signed with a key in update_keys.json (or STRATA_UPDATE_TRUSTED_KEYS) is accepted.
+-DEFAULT_FEED = "https://github.com/Niko1221/Strata/releases/latest/download/strata-feed.json"
++DEFAULT_FEED = ""
+ ENV_FEED = "STRATA_UPDATE_FEED"
+ 
+ ENV_APP_VERSION = "STRATA_APP_VERSION"
+--- a/app/desktop/src-tauri/tauri.conf.json
++++ b/app/desktop/src-tauri/tauri.conf.json
+@@ -66,9 +66,7 @@
+   "plugins": {
+     "updater": {
+       "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEI2QjA5OTk5MDU1MjFGNUUKUldSZUgxSUZtWm13dHNGRU40N2xOUjdZZGpvcGl0NTB2WGxnS3VTc2RlakpSbnBxUkxndHNFY0oK",
+-      "endpoints": [
+-        "https://github.com/Niko1221/Strata/releases/latest/download/latest.json"
+-      ],
++      "endpoints": [],
+       "windows": {
+         "installMode": "passive"
+       }

@@ -1,0 +1,65 @@
+# Реестр инструментов
+
+Координационный каталог root-диспетчера: переиспользуемые приёмы и инструменты,
+найденные по ходу задач. Записи не удаляются молча — устаревшее помечается.
+
+## hookshot-build (2026-12-04, линия HOOKSHOT-EBUILD)
+- Назначение: CLI-обёртка пайплайна Hookshot (`nx2/make_game.py`), ставится пакетом
+  `games-emulation/hookshot`; знает read-only дерево инструментов, рабочий каталог
+  (`HOOKSHOT_WORK` → `OOT_WORK`) и все оптимизационные knобы из
+  `/etc/hookshot/hookshot.conf` + `hookshot.defaults`.
+- Использование: `/usr/bin/hookshot-build --check --nup "<дамп>.nup"` (верификация дампа без сборки);
+  `--nup … --out <папка> --language ru --jobs 15 --log <файл>` (сборка); `--update <папка>`;
+  `--play [<папка>]`; запуск игры — `/usr/bin/hookshot` + `HOOKSHOT_GAME`.
+- Ключевые knобы: `HOOKSHOT_MARCH`(пусто=_native), `HOOKSHOT_CHUNK_OPT=all`,
+  `HOOKSHOT_CHUNK_LEVEL=O2`, `HOOKSHOT_CHUNK_PART_MB=6`, `HOOKSHOT_SPLIT_GIANTS=8`,
+  `HOOKSHOT_LIGHT_PASSES=1`, `HOOKSHOT_HOT_LIST=1`, `HOOKSHOT_MEM_RESERVE_GB=8`
+  (на этой машине обязателен: живёт ~55 GiB-процесс), `HOOKSHOT_KEEP_BUILD_FILES=1`.
+- Границы: полную сборку гонять только от обычного пользователя (в его objcache) и при
+  `MemAvailable ≥ ~40 GiB`; с 6–8 GiB MemoryGate оставляет один компилятор.
+
+## ebuild пофазно вне merge (2026-12-04)
+- Назначение: проверить ebuild (особенно live/git-r3) без установки и без правки системы.
+- Использование: `ebuild --force "$(pwd)/hookshot-9999.ebuild" manifest`, затем
+  `ebuild … setup unpack prepare configure compile`; для live-ebuild нужен
+  `src_unpack() { git-r3_src_unpack; default; }`, иначе `SRC_URI` (доп. дисты) не распаковывается.
+
+## portage-клон оверлея ≠ рабочая копия (2026-12-04)
+- Назначение: `emerge` читает `/var/db/repos/sokol08-overlay` (sync-type=git), а коммиты делаются
+  в `~/IdeaProjects/sokol08-overlay`. После push клон надо привести: `git checkout -- . &&
+  git clean -fd <новые каталоги> && ego sync sokol08-overlay`.
+- Использование: перед `git push` — `SSH_ASKPASS= git push origin HEAD:master`
+  (в окружении висит `ksshaskpass`, иначе git подвисает вместо отказа).
+
+## strata: картинковый ридер в ebuild (2026-12-06, линия STRATA-OVERLAY)
+- Назначение: заставить Portage-сборку Strata отдавать vision («Читать картинки»); ни наш
+  `sci-ml/strata-0.2.15`, ни `::pf4public sci-misc/strata` ридер не строили, и лаунчер
+  честно писал "does not ship any picture reader".
+- Использование: второй отдельный CMake-пасс `cmake -S "${S}/terminal/tools/vision"` (ридер
+  НЕ входит в top-level проект), цель `strata-vision`, HIP-вариант = переименованный вывод
+  `strata-vision-hip`; затем кладём оба бинаря в стейдж движка и стемпим `BUILD.json`
+  (`vision=gpu`, `vision_cpu`, `vision_gpu`, `vision_archs`), `package_engine.py --tree`,
+  `--no-picture-reader` — только при USE=-vision. Проверка после merge: `ls` обоих бинарей в
+  компоненте, `"vision"` в `BUILD.json`, `STRATA_VISION_STATUS=1 strata launch`.
+- Ключевые knобы: `USE=+vision` + `vision? ( hip )`; `--allow-lib` для системных HIP-библиотек;
+  CPU-fallback работает только если `strata-vision` лежит РЯДОМ с `strata-vision-hip`.
+- Границы: на RDNA3 (gfx1100) `strata-vision-hip` по апстримному `docs/AMD_HIP.md:420` исторически
+  не запускался — проверять первой командой `strata-vision-hip --help`.
+
+## live-ebuild без git-r3: snapshot-пин (2026-12-06)
+- Назначение: `9999` для репозитория, tree которого ~50 МБ в архиве: полный клон истории при
+  каждой сборке не нужен, а воспроизводимость нужна.
+- Использование: `STRATA_LIVE_PIN=<sha>` + `SRC_URI="${REPO}/archive/${PIN}.tar.gz -> ${P}.tar.gz"`
+  (rename gives one DISTFILE), `S="${WORKDIR}/Strata-${STRATA_LIVE_PIN}"` — GitHub именем папки
+  внутри архива берёт ref из URL, т.е. полный sha, поэтому rename папку не меняет.
+- Цикл обновления: `git ls-remote <repo> HEAD` → новый sha в `STRATA_LIVE_PIN` →
+  `ebuild --force …/strata-9999.ebuild manifest` → коммит.
+- Границы: работает, пока GitHub раздаёт `/archive/<sha>.tar.gz`; `.git` внутри нет — всё, что
+  читает git (стафинг коммита), надо передавать переменной (`STRATA_COMMIT`).
+
+## Manifest при thin-manifests = true (2026-12-06, уточнение)
+- Usage: оверлей Sokol08 имеет `thin-manifests = true`, `use-manifests = strict`,
+  `sign-manifests = false` → в `Manifest` корректно лежат ТОЛЬКО `DIST`-строки; отсутствия
+  `AUX`-записей на `files/*` считать дефектом нельзя.
+- Проверка: `ebuild --force <ebuild> manifest && grep -c '^DIST' Manifest`; размеры/хеши сверять
+  с фактическими `stat`/`sha512sum` по DISTDIR.
