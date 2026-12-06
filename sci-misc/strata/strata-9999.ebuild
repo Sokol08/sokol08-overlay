@@ -1431,16 +1431,34 @@ python_check_deps() {
 pkg_pretend() {
 	local libdir="$(strata_prefix)"
 
-	if [[ -e ${EPREFIX}/${libdir}/VERSION || -e ${EPREFIX}/usr/bin/strata ]]; then
-		ewarn "This package owns /${libdir}/**, /usr/lib/strata-desktop/** and /usr/bin/strata -"
-		ewarn "the same files ::pf4public's sci-misc/strata owns (its installed 9999 owns 1501)."
-		ewarn "Unmerge it first, or the merge aborts on the file collision:"
-		ewarn "  emerge -C sci-misc/strata"
-		ewarn "The component store keeps a symlink into that folder; after the unmerge it is"
-		ewarn "dead and the launcher deletes it again, or: find ~/.local/share/strata/components/engine -maxdepth 1 -xtype l -delete"
+	# What this guard is really about: a sci-misc/strata merged from ANOTHER repository.
+	# Portage replaces the installed package on its own - same category, package and slot,
+	# so the old one is unmerged during the merge and there is no file collision; telling
+	# the user to "emerge -C sci-misc/strata" first only kills a running engine early.  What
+	# portage cannot repair is the component-store symlink pointing into the folder the old
+	# package owned.  Reading the recorded repository also keeps this quiet on our own
+	# upgrades: the previous version warned on every single upgrade because it only looked
+	# at /usr/bin/strata.  "sokol08-overlay" is the name in profiles/repo_name - if the
+	# repository is ever renamed, change it here as well.
+	local vdb="${ROOT%/}/var/db/pkg/${CATEGORY}/${PN}-" d foreign=''
+	for d in ${vdb}*; do
+		[[ -d ${d} ]] || continue
+		local repo=''
+		[[ -f ${d}/repository ]] && repo="$(< "${d}/repository")"
+		[[ ${repo} == sokol08-overlay ]] || foreign+=" ${d##*/} (${repo:-no repository recorded})"
+	done
+	if [[ -n ${foreign} ]]; then
+		ewarn "A sci-misc/strata from another repository owns /${libdir}/**, /usr/lib/strata-desktop/**"
+		ewarn "and /usr/bin/strata:${foreign}"
+		ewarn "No action is needed for the files: portage replaces that package as part of this merge."
+		ewarn "The component store keeps a symlink into the folder it owned; the launcher drops it on"
+		ewarn "the next run, or: find ~/.local/share/strata/components/engine -maxdepth 1 -xtype l -delete"
 	fi
 
-	if portageq match / sci-ml/strata >/dev/null 2>&1; then
+	# portageq is NOT allowed in ebuild scope (phase-helpers.sh dies on it: "portageq is not
+	# allowed in ebuild scope"), and pkg_pretend is ebuild scope.  has_version is the
+	# supported way to ask portage what is merged.
+	if has_version "sci-ml/strata"; then
 		ewarn "sci-ml/strata is installed and is being removed from this overlay in favour of"
 		ewarn "sci-misc/strata. Remove it and its now dead package.use line:"
 		ewarn "  emerge -C sci-ml/strata	# and drop the 'sci-ml/strata tui -vision' line in /etc/portage/package.use/90-llm"
