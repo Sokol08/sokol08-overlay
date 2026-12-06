@@ -59,7 +59,11 @@
 
 ## Manifest при thin-manifests = true (2026-12-06, уточнение)
 - Usage: оверлей Sokol08 имеет `thin-manifests = true`, `use-manifests = strict`,
-  `sign-manifests = false` → в `Manifest` корректно лежат ТОЛЬКО `DIST`-строки; отсутствия
-  `AUX`-записей на `files/*` считать дефектом нельзя.
+  `sign-manifests = false`, `sign-commits = false` → в `Manifest` корректно лежат ТОЛЬКО
+  `DIST`-строки; отсутствие `AUX`-записей на `files/*` дефектом не является.
+- Подпись: `sign-commits` был объявлен `true` при отсутствии GPG-ключа (коммиты не подписаны,
+  `repoman` не установлен). С 2026-12-06 в `metadata/layout.conf` стоит `false` — декларация
+  совпала с реальностью. Цена: целостность `files/*` (патчи, лаунчер) обеспечивает только git
+  поверх HTTPS; вернутся к подписи можно, включив `commit.gpgsign` и задизейблив `sign-commits`.
 - Проверка: `ebuild --force <ebuild> manifest && grep -c '^DIST' Manifest`; размеры/хеши сверять
   с фактическими `stat`/`sha512sum` по DISTDIR.
