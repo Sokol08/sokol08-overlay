@@ -291,10 +291,29 @@ ls -la "$E"
 и в `ls -la "$E"` — файлы `strata-vision` и `strata-vision-hip`.
 Сегодня там (pf4public) — `BUILD.json` 33 Б без ключей `vision*` и **ни одного** `strata-vision*`.
 
-Можно спросить сами ридеры (подсказка `pkg_postinst:1464-1465`):
+Ридеры `--help` **не понимают** (`unknown argument --help`, exit 2) — подсказка старого
+`pkg_postinst` была неверна. Живой ридер проверяется usage-строкой и резолвом SONAME:
 ```sh
-"$E"strata-vision --help > /dev/null && echo "CPU reader OK"
-"$E"strata-vision-hip --help > /dev/null && echo "GPU reader OK"   # на RDNA3 ожидаемо НЕ OK — см. 5.4
+"$E"strata-vision 2>&1 | grep -q mmproj && echo "CPU reader alive"
+"$E"strata-vision-hip 2>&1 | grep -q mmproj && echo "GPU reader alive"
+ldd "$E"strata-vision-hip | grep "not found"      # пусто: ROCm 10.2 берётся из системы
+```
+Читать картинки он начнёт только когда рядом с GGUF лежит mmproj/picture-файл: для Qwen3.8
+он уже скачан (`~/Документы/Strata/Models/mmproj-Qwen3.8-Flash-Next-BF16.gguf`), у IQ3_S — пока нет.
+
+### 5.1.1 Python-пакет `tools/` — без него `strata launch` падает
+
+`strata_control/gguf_preflight.py:15` зовёт `from tools.gguf_reader import ...`; пакет `tools`
+ставит ebuild (closure из `tools/packaging/package_terminal.py`, 44 файла). Реальный merge
+2026-12-06 споткнулся именно об это: `doins` продолжает использовать последний `insinto`,
+а перед блоком стоял `insinto "/${libdir}/docs"` → все 44 файла уехали в
+`/usr/lib64/strata/docs/tools/`, а `/usr/lib64/strata/tools/` остался пустым → `strata launch`
+падал с `ModuleNotFoundError: No module named 'tools.gguf_reader'` (`strata components` жив:
+он `tools` не трогает). Фикс — `insinto "/${libdir}"` перед блоком. Проверка после merge:
+```sh
+equery f sci-misc/strata | grep -c '^/usr/lib64/strata/tools/.*[.]py$'   # 44
+PYTHONPATH=/usr/lib64/strata python3 -c 'import tools.gguf_reader, tools.strata_tokenizer' && echo 'tools OK'
+STRATA_VISION_STATUS=1 strata launch          # без traceback: engine + readers + BUILD.json
 ```
 
 ### 5.2 Манифест компонента (`engine-component.json`, `schema_version 2`)
@@ -458,15 +477,15 @@ emerge -av sci-misc/strata         # equery/portageq покажут pf4public 99
 
 | # | Что непроверено | Кто проверяет | Первая команда (только владелец) |
 |---|---|---|---|
-| 1 | **Сборка вообще не запускалась**: `0.2.28` (и `9999`) ни разу не собирались на этой машине; всё про флаги — статический разбор ebuild | владелец | `emerge -av '=sci-misc/strata-0.2.28::sokol08-overlay' -p` (агент `-p` не запускал) |
-| 2 | **vision-pass не выполнялся**: `strata-vision`/`strata-vision-hip` не собирались, картинки не открывались | владелец | после merge: `E=$(ls -d /usr/lib64/strata/components/engine/*/ \| tail -n1); cat "$E/BUILD.json"` |
+| 1 | **ПРОВЕРЕНО 2026-12-06**: `9999` собрана (`-j3`, ~70 мин) и поставлена из `::sokol08-overlay` (`qlist` = 1512); `0.2.28` на этой машине не собиралась | владелец `0.2.28` | `emerge -av '=sci-misc/strata-0.2.28::sokol08-overlay' -p` |
+| 2 | **СБОРАНО**: `strata-vision` (596 КБ) и `strata-vision-hip` (879 КБ) лежат в компоненте, `BUILD.json` несёт `vision`/`vision_cpu`/`vision_gpu`/`vision_archs`; сами картинки не открывались | владелец | открыть картинку в приложении |
 | 3 | **crates-дист для 0.2.28 отсутствует (404)** → `USE=desktop` требует сетевого `npm install` + `cargo vendor --locked` (526 крейтов): `RESTRICT="mirror build-online? ( network-sandbox ) !test? ( test )"` (`:204-207`, шапка «CRATES ARE NOT OFFLINE-READY») | владелец | merge **с сетью**; оффлайн-сборка desktop невозможна |
-| 4 | **Manifest неполон**: в `sci-misc/strata/Manifest` сейчас только **2 DIST-записи** (`strata-0.2.28.tar.gz`, `strata-9999.tar.gz`), без `EBUILD`/`AUX`/`MISC`. Это зона другой позиции, не моя | позиция, отвечающая за `9999`/`Manifest`, и владелец перед пушем | `grep -o '^[A-Z]*' sci-misc/strata/Manifest \| sort \| uniq -c` (ожидаются `EBUILD`, `AUX`) |
+| 4 | ~~Manifest неполон~~ **НОРМА**: `metadata/layout.conf` имеет `thin-manifests = true` → в `sci-misc/strata/Manifest` корректно лежат только DIST-строки (2), `AUX` не ожидается | владелец | `grep -o '^[A-Z]*' sci-misc/strata/Manifest \| sort \| uniq -c` (только `DIST`) |
 | 5 | **Компонент не самодостаточен**: SONAME ROCm берутся из системы (`libamdhip64.so.7`, `librocblas.so.5`, `libhipblas.so.3`, `libhipblaslt.so.1`; `ebuild:83-92`, список — в `SYSTEM-LIBS.txt` внутри компонента), при смене слота ROCm нужна пересборка (`:1442-1444`) | владелец при обновлении ROCm | `equery list -p dev-util/hip sci-libs/hipBLASLt` |
-| 6 | **Цифра владения файлами**: в ebuild — «its installed 9999 owns 1501» (`:1343`), фактический замер `qlist sci-misc/strata \| wc -l` = **1409** (631 + 773 + 2 + 3 прочих) | владелец/ревью | `qlist sci-misc/strata \| wc -l` |
+| 6 | **Цифра владения файлами**: в ebuild «owns 1501», факт после merge из `::sokol08-overlay` — **1512** | владелец/ревью | `qlist sci-misc/strata \| wc -l` |
 | 7 | **Ускорение hipBLASLt на gfx1100** не измерено; автоматом на gfx1100 таблица не включается | владелец | замер из раздела 6: ≥3 повтора с `STRATA_HIPBLASLT_TABLE=on` и без |
-| 8 | **GPU-ридер на RDNA3 апстримом не запускался** (`docs/AMD_HIP.md:420`), а дефолт рантайма на 24 ГБ — GPU-ридер | владелец | `"$E"strata-vision-hip --help`; при отказе — рецепт 5.4 |
-| 9 | **`sci-ml/strata` в клоне portage ещё присутствует** (`/var/db/repos/sokol08-overlay/sci-ml/strata`) — исчезнет только после коммита+пуша+sync | владелец | `ls /var/db/repos/sokol08-overlay/sci-ml/strata 2>&1` |
+| 8 | **GPU-ридер на RDNA3 апстримом не запускался** (`docs/AMD_HIP.md:420`), а дефолт рантайма на 24 ГБ — GPU-ридер | владелец | проверка из 5.1; при отказе — рецепт 5.4 |
+| 9 | **ПРОВЕРЕНО**: после sync клона (`fa0b693`) `sci-ml/strata` из клона исчез | владелец | `ls /var/db/repos/sokol08-overlay/sci-ml/strata 2>&1` |
 
 ---
 

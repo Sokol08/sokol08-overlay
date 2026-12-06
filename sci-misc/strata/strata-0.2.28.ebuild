@@ -885,17 +885,24 @@ src_install() {
 
 		insinto "/${libdir}/docs"
 		doins docs/MANAGEMENT_PROTOCOL.md docs/TERMINAL_LAUNCH.md
+		# doins keeps using the last insinto: without this reset the tools closure
+		# below lands in /${libdir}/docs/tools and the terminal dies at import time
+		# with "No module named 'tools.gguf_reader'" (seen on a real merge 9999).
+		insinto "/${libdir}"
 
 		# the tools modules the terminal's own paths import: the same closure
 		# tools/packaging/package_terminal.py stages into its archive, computed from the
 		# upstream constants (INSTALLER_TOOLS / INSTALLER_SCRIPTS / setup_tool_imports /
 		# local_imports / TOOLS_SUBSET) instead of guessed at. chat.py and highlight.py
 		# go in by name: the closure misses them, but the tools package reaches them.
-		local stage t
+		local stage t dest
 		stage="${T}/tools-stage"
 		mkdir -p "${stage}/tools" || die
 		while IFS= read -r t; do
-			cp "terminal/tools/${t}.py" "${stage}/tools/${t}.py" || die "cannot stage tools/${t}.py"
+			# a closure entry may carry a subpath, so the stage dir is made per entry
+			dest="${stage}/tools/${t}.py"
+			mkdir -p "$(dirname "${dest}")" || die
+			cp "terminal/tools/${t}.py" "${dest}" || die "cannot stage tools/${t}.py"
 		done < <(
 			"${PYTHON:-python3}" - "${S}" <<'EOF'
 import importlib.util, sys
@@ -1479,8 +1486,14 @@ pkg_postinst() {
 		elog "  repairs a dangling component link on the way; it starts nothing"
 		elog "  E=\$(ls -d /${libdir}/components/engine/*/ | tail -n1)"
 		elog "  ls -l \"\$E\"strata-vision \"\$E\"strata-vision-hip"
-		elog "  \"\$E\"strata-vision --help > /dev/null && echo CPU reader OK"
-		elog "  \"\$E\"strata-vision-hip --help > /dev/null && echo GPU reader OK"
+		elog "  the readers do not know --help ('unknown argument --help', exit 2); they"
+		elog "  are alive when their usage line appears and every SONAME resolves:"
+		elog "  \"\$E\"strata-vision 2>&1 | grep -q mmproj && echo CPU reader alive"
+		elog "  \"\$E\"strata-vision-hip 2>&1 | grep -q mmproj && echo GPU reader alive"
+		elog "  ldd \"\$E\"strata-vision-hip | grep 'not found'   # пусто: ROCm comes from the system"
+		elog "And the terminal's python package tools/ must be owned by this package -"
+		elog "  without it strata launch dies on \"No module named 'tools.gguf_reader'\":"
+		elog "  equery f sci-misc/strata | grep -c '^/${libdir}/tools/.*[.]py$'   # 44"
 		elog "Then in the desktop app, turn on 'Read pictures' for the model (the model"
 		elog "downloads its mmproj file next to the GGUF); doctor/serve write the reader"
 		elog "section of the run config. A GPU reader that fails to start falls back to the"

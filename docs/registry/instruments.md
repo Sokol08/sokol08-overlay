@@ -44,7 +44,8 @@
 - Ключевые knобы: `USE=+vision` + `vision? ( hip )`; `--allow-lib` для системных HIP-библиотек;
   CPU-fallback работает только если `strata-vision` лежит РЯДОМ с `strata-vision-hip`.
 - Границы: на RDNA3 (gfx1100) `strata-vision-hip` по апстримному `docs/AMD_HIP.md:420` исторически
-  не запускался — проверять первой командой `strata-vision-hip --help`.
+  не запускался — проверять usage-строкой (`strata-vision-hip 2>&1 | grep -q mmproj`) и
+    `ldd … | grep 'not found'` (пусто); `--help` ридеры не знают (exit 2).
 
 ## live-ebuild без git-r3: snapshot-пин (2026-12-06)
 - Назначение: `9999` для репозитория, tree которого ~50 МБ в архиве: полный клон истории при
@@ -67,3 +68,19 @@
   поверх HTTPS; вернутся к подписи можно, включив `commit.gpgsign` и задизейблив `sign-commits`.
 - Проверка: `ebuild --force <ebuild> manifest && grep -c '^DIST' Manifest`; размеры/хеши сверять
   с фактическими `stat`/`sha512sum` по DISTDIR.
+
+## ebuild: doins помнит последний insinto (2026-12-06, линия STRATA-INSTALL)
+- Симптом: `strata launch` падает на `ModuleNotFoundError: No module named 'tools.gguf_reader'`,
+  хотя сборка прошла, merge успешен, а в `elog` ни строки об этом блоке, ни ошибки. Каталог
+  `/usr/lib64/strata/tools/` пуст, зато `…/docs/tools/` содержит ровно те же 44 файла.
+  (`strata components` при этом работает: он `tools` не импортирует — обманчивый «пакет цел».)
+- Причина: `doins`/`doins -r` пишут в последний `insinto`. В `src_install` перед блоком staging
+  `tools` стоял `insinto "/${libdir}/docs"`, и closure уехал в `docs/tools`.
+- Использование: после каждого `insinto "<подкаталог>"`/`doins` явно возвращать нужное место —
+  `insinto "/${libdir}"` перед `doins -r "${stage}/tools"` (так делает `::pf4public`).
+- Проверка, что пакет владеет python-пакетом, а не просто «файлы на диске есть»:
+  `equery f sci-misc/strata | grep -c '^/usr/lib64/strata/tools/.*[.]py$'` → 44, и
+  `PYTHONPATH=/usr/lib64/strata python3 -c 'import tools.gguf_reader'`. Файлы, положенные руками,
+  портage удалит при следующем unmerge — такие подстилки masquerade под рабочую установку.
+- Границы: приём не про strata — любой ebuild, ставящий python-пакеты рядом с `docs`/`doc`.
+
