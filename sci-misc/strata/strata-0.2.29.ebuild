@@ -56,8 +56,10 @@
 #                               engine/cmake: STRATA_BUILD_HY4, STRATA_BUILD_HY4_FLASH,
 #                               STRATA_BUILD_INKLING, STRATA_BUILD_INKLING2,
 #                               STRATA_BUILD_LING32, STRATA_BUILD_SPLIT, STRATA_Q6K_EXPERTS,
-#                               STRATA_BW_Q4_BUILD, STRATA_HALO_Q4_BUILD. We pass only
-#                               STRATA_BUILD_SPLIT; the packing entry points for the class
+#                               STRATA_BW_Q4_BUILD, STRATA_HALO_Q4_BUILD. We pass
+#                               STRATA_BUILD_SPLIT and the model-family switches
+#                               (INKLING/INKLING2/HY4/LING32 - see the family-engine
+#                               block of src_configure); the packing entry points for the class
 #                               are tools/packaging/{make_model_release.py,feed_tool.py}.
 #   dsv41          5 packages - the frozen DeepSeek family, carried in the feed by
 #                               feed_tool.py --carry-dsv41 (not built by us).
@@ -243,7 +245,7 @@ HOMEPAGE="https://github.com/Niko1221/Strata"
 LICENSE="MIT"
 SLOT="0"
 
-IUSE="build-online cuda desktop hip old-cpu +python test tui +vision"
+IUSE="build-online cuda desktop hip +model-flashnext model-q4lite hy4 +inkling ling32 old-cpu +python test tui +vision"
 
 # cuda and hip are one engine binary each and CMake refuses both (engine/CMakeLists.txt
 # FATAL_ERRORs on a CUDA+HIP configure); desktop needs the network for the host UI; hip
@@ -253,8 +255,10 @@ IUSE="build-online cuda desktop hip old-cpu +python test tui +vision"
 # reader of the ROCm engine (its CPU sibling is built with the same flag).
 REQUIRED_USE="
 	?? ( cuda hip )
+	?? ( model-flashnext model-q4lite )
 	desktop? ( build-online )
 	hip? ( ${ROCM_REQUIRED_USE} )
+	ling32? ( cuda )
 	tui? ( python )
 	vision? ( hip )
 "
@@ -558,19 +562,56 @@ src_configure() {
 		-DSTRATA_OWN_CPU_QUANT=ON
 		-DSTRATA_AMD_COMMUNITY_TUNING=ON	# :114, also a run-time switch of the same name
 
-		# one GPU: strata-split-2/3/4 (multi-card, :984) stays off, and so do the
-		# per-shape engines HY4/HY4-Flash/Ling32 (:776, :992, :999, all CUDA-shaped).
-		# STRATA_BUILD_INKLING/INKLING2 (:1069-1070) default ON and are left alone:
-		# strata-inkling is an engine Inkling-2-Mini models expect from the component.
+		# one GPU: strata-split-2/3/4 (multi-card, :984) stays off.
 		-DSTRATA_BUILD_SPLIT=OFF
+
+		# ---- Model families: what fights is a USE group, not a silent default here.
+		# (a) USE=model-flashnext / model-q4lite choose the ONE geometry this engine's
+		#     kernels are compiled for, REQUIRED_USE '?? ( model-flashnext model-q4lite )'.
+		#     portage's operator accepts AT MOST ONE of the group here (verified on this
+		#     box with portage.dep.check_required_use: both flags enabled is rejected), and
+		#     model-flashnext carries the + default.  With neither flag enabled the usex
+		#     below still picks flash_next, so the Qwen3.8 path never depends on the owner
+		#     adding anything, and no existing /etc/portage/package.use has to change.
+		#     They cannot coexist by nature: an engine of another shape carries NO
+		#     Qwen3.8-Flash-Next kernels, and both occupy slot 0, so switching profiles
+		#     is a rebuild that replaces the other option ('emerge -1' of the same PV).
+		#     pkg_pretend/pkg_postinst say that out loud; nothing here dies on it.
+		# (b) hy4 / inkling / ling32 add a SEPARATE engine binary of the same tree. They
+		#     do not touch the geometry, so they do not fight (a) and are NOT in that
+		#     group - they are plain opt-ins, OFF except inkling, which upstream defaults
+		#     ON (:1096-1097) and which today's build already carries: turning the flag
+		#     off is the only way to drop it, so the flag mirrors the current behaviour.
+		#     hy4: STRATA_BUILD_HY4 (:1026), strata-hy4 for CUDA or HIP (:1027-1029).
+		#     ling32: STRATA_BUILD_LING32 (:1019), documented "CUDA, Mode A" - REQUIRED_USE
+		#     keeps it on cuda, its HIP path has never been compiled here.
+		#     inkling: STRATA_BUILD_INKLING/INKLING2, its HIP subproject is added by
+		#     src/inkling2/CMakeLists.txt:242-243.
+		# STRATA_BUILD_HY4_FLASH gets no -D on purpose: outside "CUDA without HIP" the tree
+		# sets it OFF itself (:794-796), so on ROCm it is not even a cache entry.
+		# STRATA_PF_FUSED (fused int8 prompt experts) is no cmake option either, only an
+		# environment/run-config switch (see the header above), so there is no flag for it
+		# - and it is a SECOND prefill path that conflicts with the hipBLASLt table of
+		# gfx1100 at run time, which is why both are left alone and only reported.
+		-DSTRATA_BUILD_INKLING=$(usex inkling)
+		-DSTRATA_BUILD_INKLING2=$(usex inkling)
+		-DSTRATA_BUILD_HY4=$(usex hy4)
+		-DSTRATA_BUILD_LING32=$(usex ling32)
 
 		# verification-window rows: auto is the project's own rule (:125-136: 16 for
 		# HIP, 8 for CUDA), passed to document that the tuning is not accidental.
 		-DSTRATA_WINDOW_MAX_T=auto
 
-		# the model geometry the kernels are compiled for (cmake/strata_geometry.cmake:11
-		# = flash_next, the default; STRATA_GEOMETRY_FILE would be the override).
-		-DSTRATA_GEOMETRY=flash_next
+		# The geometry, straight from the model profile (cmake/strata_geometry.cmake:11
+		# defaults to flash_next and USE=model-q4lite overrides it - q4_lite is the only
+		# other shape THIS tree ships a header for: geometries/{flash_next,q4_lite,
+		# q4_mid,q4_big,q4_deep}.hpp, and q4_lite also pulls STRATA_Q4S/STRATA_Q4_OPT,
+		# cmake/strata_geometry.cmake:39-51).  hy4/inkling2/ling32 are NOT geometry names
+		# here: tools/packaging/shape_build.sh:19-30 stops without geometries/<SHAPE>.hpp,
+		# and the feed packages of those families carry their own geometry header
+		# (STRATA_GEOMETRY_FILE), which this distfile does not have - so their shape
+		# engine cannot be built from this tarball at all (docs/strata-switch.md 5.1.3).
+		-DSTRATA_GEOMETRY="$(usex model-q4lite q4_lite flash_next)"
 		-DSTRATA_KEEP_SYMBOLS=OFF	# cmake/strata_symbols.cmake:16
 
 		# native build for THIS box: ggml-cpu gets GGML_NATIVE (cmake/strata_ggml.cmake:
@@ -1429,6 +1470,34 @@ pkg_pretend() {
 		ewarn "the next run, or: find ~/.local/share/strata/components/engine -maxdepth 1 -xtype l -delete"
 	fi
 
+	# The model profile is a BUILD-time choice, so it is said out loud before the merge:
+	# a wrong choice does not break the build, it silently builds an engine in which the
+	# model this box runs every day has no kernels.  Warn, never die: the owner may well
+	# want the other profile.
+	if use model-q4lite; then
+		ewarn "USE=model-q4lite: -DSTRATA_GEOMETRY=q4_lite, an engine for the Qwen4-35B-A3B"
+		ewarn "shape (.strata/Q4S, and STRATA_Q4S is pulled in with it). It carries NO"
+		ewarn "Qwen3.8-Flash-Next kernels: the IQ3_S GGUF model will not start on this build"
+		ewarn "until USE='-model-flashnext model-q4lite' (exactly one geometry per engine, so"
+		ewarn "the two profiles replace each other in the same slot)."
+	fi
+	if use hy4 || use ling32 || ! use inkling; then
+		ewarn "USE=hy4/ling32/-inkling change only WHICH ENGINE BINARIES are built, never the"
+		ewarn "geometry: strata-hy4, strata-ling32, strata-inkling are extra programs of the"
+		ewarn "same tree (~0.3 GB and one device compile each). Their Qwen3.8 kernels stay as"
+		ewarn "they are; what they cost is build time and, if run next to a loaded 24 GB model,"
+		ewarn "the VRAM of this card."
+		ewarn "shape-engine caveat: no hy4/inkling2/ling32 header exists in this tarball's"
+		ewarn "engine/include/strata/core/geometries/ (only flash_next, q4_lite, q4_mid,"
+		ewarn "q4_big, q4_deep), so their own SHAPE build needs the feed's geometry header"
+		ewarn "(STRATA_GEOMETRY_FILE) - tools/packaging/shape_build.sh:19-30 stops without it."
+	fi
+	if use model-flashnext && use hip && [[ -n ${AMDGPU_TARGETS} && ${AMDGPU_TARGETS} != *gfx1100* ]]; then
+		ewarn "USE=model-flashnext with AMDGPU_TARGETS='${AMDGPU_TARGETS}': that is the right"
+		ewarn "geometry for this box, but none of the targets is gfx1100 - the WMMA bf16 fix"
+		ewarn "and the hipBLASLt tuning table of this package are gfx11/gfx12 specific."
+	fi
+
 	# portageq is NOT allowed in ebuild scope (phase-helpers.sh dies on it: "portageq is not
 	# allowed in ebuild scope"), and pkg_pretend is ebuild scope.  has_version is the
 	# supported way to ask portage what is merged.
@@ -1513,6 +1582,30 @@ pkg_postinst() {
 			dev-python/rich dev-python/textual
 	fi
 
+	# Which model profile this engine IS, and what it therefore does not carry.  One line
+	# per conflict - this is the report at the end of the build that the box asks for.
+	if use model-q4lite; then
+		ewarn "Build profile: model-q4lite (-DSTRATA_GEOMETRY=q4_lite, Qwen4-35B-A3B shape)."
+		ewarn "Not in this engine: the Qwen3.8-Flash-Next kernels - the IQ3_S GGUF model will"
+		ewarn "not start until USE='-model-q4lite model-flashnext' is merged (same slot: the"
+		ewarn "two profiles replace one engine, they cannot be installed side by side)."
+	else
+		elog "Build profile: model-flashnext (-DSTRATA_GEOMETRY=flash_next) - the Qwen3.8"
+		elog "engine of this box, behaviour unchanged from the previous builds."
+		elog "Not in this engine: a q4_lite shape engine. USE='-model-flashnext model-q4lite'"
+		elog "builds that one instead, and then this model has no kernels (one geometry per"
+		elog "engine: hy4/inkling2/ling32 shape headers are not in the tarball at all)."
+	fi
+	local strata_engines="strata"
+	use inkling && strata_engines+=" strata-inkling"
+	use hy4 && strata_engines+=" strata-hy4"
+	use ling32 && strata_engines+=" strata-ling32"
+	elog "Engine binaries of this build: ${strata_engines}. USE=hy4/ling32 add one binary,"
+	elog "USE=-inkling removes strata-inkling; none of them touches the Qwen3.8 kernels."
+	elog "Switches no USE flag can give on this card: strata-hy4-flash (CUDA-only, the tree"
+	elog "sets it OFF for every HIP build) and STRATA_PF_FUSED (only an environment/run-config"
+	elog "switch) - and PF_FUSED with the gfx1100 hipBLASLt table has never been measured."
+
 	if use cuda || use hip; then
 		elog "The engine is a component package under /${libdir}/components/engine (schema 2:"
 		elog "its manifest hashes every file and the Control re-checks them at every start)."
@@ -1533,6 +1626,45 @@ pkg_postinst() {
 		elog "  STRATA_HIPBLASLT_TABLE=on strata launch <config>"
 		elog "or \"hipblaslt_table\": true in the run config. Try it: the measured prompt"
 		elog "gain on this family is large."
+	fi
+
+	if use hip; then
+		# What a model family OTHER than Qwen3.8-Flash-Next costs this box, and what it
+		# cannot have at all.  Every item is written for the conflict it names, so nothing
+		# here changes the Qwen3.8-Flash-Next path: that path is what may NOT regress.
+		ewarn "Model families other than Qwen3.8-Flash-Next - conflicts on this card:"
+		ewarn " * STRATA_GEOMETRY is not a switch of this package: it stays flash_next. A build of"
+		ewarn "   another shape (q4_lite/hy4/inkling2/ling32) compiles ANOTHER model's kernels and"
+		ewarn "   carries no Qwen3.8-Flash-Next ones (engine/cmake/strata_geometry.cmake:11,27)."
+		ewarn "   Such a family needs its own build directory and a shape component"
+		ewarn "   (components/shapes/<shape>/engine); reusing this one is exactly what would break"
+		ewarn "   the model this box runs every day."
+		ewarn " * USE=hy4 (strata-hy4, CUDA or HIP, engine/CMakeLists.txt:1026) and USE=ling32"
+		ewarn "   (Ling-3.2-Air, documented CUDA/Mode A, :1019) are OFF and stay OFF by default:"
+		ewarn "   they never change the Qwen3.8 code path, but they add a second device compile"
+		ewarn "   (build time, roughly 0.3 GB per engine package), and starting a second engine"
+		ewarn "   next to a loaded 24 GB model is what fails first on 24 GB of VRAM. USE=ling32 has"
+		ewarn "   never been built for HIP here, so treat it as unverified."
+		ewarn " * There is no USE=hy4-flash: STRATA_BUILD_HY4_FLASH is CUDA-only and the tree sets"
+		ewarn "   it OFF itself in any HIP build (engine/CMakeLists.txt:794-796) - nothing to"
+		ewarn "   enable on ROCm."
+		ewarn " * USE=-inkling removes strata-inkling (INKLING/INKLING2 default ON upstream at"
+		ewarn "   :1096-1097, so it is already in this build); Qwen3.8 does not use that engine, so"
+		ewarn "   flipping it off only saves the compile. dsv41 (DeepSeek-V4.1) is retired upstream"
+		ewarn "   (terminal/strata_control/retired.py:4-6) and is deliberately not packaged."
+		ewarn " * Two prefill paths of this card have never been measured together: the fused int8"
+		ewarn "   prompt experts (STRATA_PF_FUSED - off by default on HIP, engine/src/prefill/"
+		ewarn "   prefill.cpp:350-356, yet reported as on in the live log) and the hipBLASLt table"
+		ewarn "   just above (auto only for gfx1151/gfx1150/gfx1103). They drive the same WMMA bf16"
+		ewarn "   fragments this package patches, so measure one, then the other, not both at once."
+		ewarn " * files/*-wmma-bf16.patch is the ONLY bf16 WMMA fix here on purpose: ::pf4public's"
+		ewarn "   wmma-bf16-r2.patch is the same five hunks, so applying both makes the second one"
+		ewarn "   fail as already applied, and wmma-bf16-r1.patch alone misses"
+		ewarn "   hip_unsloth_wmma.hpp:189 - the gfx11 branch this card takes. Their wmma-bf16.patch"
+		ewarn "   and llama-wmma-bf16.patch do not apply to this source at all."
+		ewarn " * DFlash2 on gfx1100 stays 'untested' upstream (terminal/strata_control/drafting.py"
+		ewarn "   :112,213-232) while --draft-fallback none stays hard: a drafter that fails fails"
+		ewarn "   the start. No family flag changes that."
 	fi
 
 	if use vision; then

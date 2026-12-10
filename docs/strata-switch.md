@@ -363,7 +363,78 @@ ldd "$V" | grep -c 'not found'                           # должно быть
 equery f sci-misc/strata | grep -c '^/usr/lib64/strata/tools/.*[.]py$'   # 0.2.29 — 46
 ```
 
-### 5.2 Манифест компонента (`engine-component.json`, `schema_version 2`)
+### 5.1.3 Патчи и опции по семействам моделей (2026-12-11, линия STRATA-PATCHES)
+
+Главный критерий: всё, что относится к другим семействам, не должно менять путь
+`Qwen3.8-Flash-Next` (наша основная модель, `IQ3_S`). Проверено без сборки: сухой прогон
+патчей по обоим деревьям (`Strata-0.2.29`, пин `9999`), содержательная сверка диффов
+(нормализация в множество действий), инвентаризация целей патча по дереву, чтение
+`option(...)`-блоков `engine/CMakeLists.txt`.
+
+| опция / патч | для каких семейств | применено у нас? | эффект на Qwen3.8-Flash-Next | конфликт / компромисс | как включить |
+|---|---|---|---|---|---|
+| `files/strata-0.2.29-wmma-bf16.patch` (наш) | все: любой bf16 WMMA (основной GEMM + экспертный unsloth-путь) | **да**, оба ebuild (у 9999 через `PATCH_PV="0.2.29"`) | нет: байты фрагментов приходят только через `reinterpret_cast`/`bit_cast`, замена `typedef __bf16` → `short` бит-идентична | это единственный фикс всех bf16 WMMA-сайтов дерева: 7 сайтов (`wmma_gemm.cu:89,508`, `kernels.cu:3115`, `hip_unsloth_wmma.hpp:172,189,207`, `sycl/.../kernels.dp.cpp:2216`); не патчатся только `:207` (`#else`-заглушка, `mma()=__builtin_trap()`, недостижима для gfx1100/gfx1201) и SYCL (вне нашего USE) | уже; применяется при `USE=hip` и если в файле жив `typedef __bf16 hb16` |
+| `::pf4public wmma-bf16-r2.patch` | то же | **нет — дубль** | ноль | покрыт ровно тот же набор из 5 ханков (0 отличий после нормализации), т.е. не надмножество; применять его вместе с нашим нельзя — второй падает как уже применённый | не нужен |
+| `::pf4public wmma-bf16-r1.patch` | то же | **нет** | ноль | подмножество (3 ханка, без `hip_unsloth_wmma.hpp`) → без ханка `:189` не компилируется активная для gfx1100 ветка unsloth-ядра | не нужен |
+| `::pf4public wmma-bf16.patch`, `llama-wmma-bf16.patch` | старые 0.2.x / ggml | **не применим** | — | не ложится на 0.2.29/HEAD: пути `a/src/prefill/...` (layout без `engine/`), `ggml/src/ggml-cuda/mma.cuh` в 0.2.28+ отсутствует | — |
+| `USE=+inkling` → `-DSTRATA_BUILD_INKLING{,2}` | Inkling-2-Mini (looped MoE, Vision) | **да, и по умолчанию ON** (в дереве `option(... ON)`: REL `:1096-1097`, HEAD `:1112-1113`; HIP-подряддел `src/inkling2/CMakeLists.txt:242-243`) | нет: `strata-inkling` строился и до этой линии, дефолт сохранён | компромисс только в обратную сторону: `USE=-inkling` уберёт движок, который ждут модели Inkling (Qwen его не использует) | по умолчанию включён; выключить: `USE="-inkling"` |
+| `USE=hy4` → `-DSTRATA_BUILD_HY4=ON` | Tencent Hy4-Flash (`.strata`, CUDA **или HIP**) | **добавлен, OFF** | нейтрален: ядра Qwen компилируются так же | +отдельный компайл и объём (~0.3 ГБ на пакет движка); запуск второго движка рядом с загруженной 24 ГБ моделью упирается в VRAM; без `libzstd` апстрим берёт bundled `third_party/zstd-dec` (REL `:1057`, WARNING `:1059`) | `USE="hy4"` |
+| `USE=ling32` → `-DSTRATA_BUILD_LING32=ON` | inclusionAI Ling-3.2-Air | **добавлен, OFF** | нейтрален | апстрим описывает опцию как «CUDA, Mode A» (REL `:1019`, HEAD `:1035`); HIP-путь у нас не собирался ни разу → официально непроверен | `USE="ling32"` (эксперимент) |
+| `STRATA_BUILD_HY4_FLASH` | Hy4-Flash GGUF | **не вводим** | — | upstream сам ставит `OFF` вне связки «CUDA без HIP» (REL `:794-796`, HEAD `:804-806`): на ROCm опции нет даже в кэше, `-D` был бы мёртвым | только CUDA-сборка |
+| `USE=model-flashnext` / `USE=model-q4lite` → `-DSTRATA_GEOMETRY=…` | наша модель / Qwen4-35B-A3B (`.strata` v6, Q4S, GSQ-RCO IQ-паки) | **да**: взаимоисключающая группа, дефолт `+model-flashnext` | **критично**: с `model-q4lite` ядер Qwen3.8-Flash-Next в движке нет вообще (`strata_geometry.cmake:11`/HEAD `:12`) | это и есть единственный жёсткий конфликт: одна геометрия на сборку; оба профиля в `slot=0` → переустановка с заменой; с `q4_lite` включаются `STRATA_Q4S`/`STRATA_Q4_OPT` (`:39-51`) | `USE="-model-flashnext model-q4lite"` |
+| shape-движки `SHAPE=hy4\|inkling2\|ling32` | Hy4-Flash, Inkling-2-Mini, Ling-3.2-Air | **невозможно из этого distfile** | ноль — не собирается | в tarball нет `engine/include/strata/core/geometries/{hy4,inkling2,ling32}.hpp` (есть только `flash_next,q4_lite,q4_mid,q4_big,q4_deep`); `tools/packaging/shape_build.sh:19-30` без хедера останавливается, а пакеты фида несут свой хедер (`STRATA_GEOMETRY_FILE`) | только фид либо свой `STRATA_GEOMETRY_FILE`, собранный из файлов модели |
+| `dsv41` (DeepSeek-V4.1-Flash) | retired | **не вводим намеренно** | нет | движок выведен из Strata после 0.2.13; модель отвергается до старта (`terminal/strata_control/retired.py:4-6`) | — |
+| `STRATA_PF_FUSED` (env/run-config, не cmake) | экспертный prefill, все семейства | **не трогаем** | при `1` expert-путь prefill идёт fused int8 WMMA-ядрами — тот же путь, который чинит наш патч | HIP-дефолт выкл (`prefill.cpp:350-356`), но в живом логе напечатано `STRATA_PF_FUSED=1`; вместе с hipBLASLt-таблицой gfx1100 не мерялось → включать по одному | env `STRATA_PF_FUSED=0/1` или run-config |
+| hipBLASLt-таблица gfx1100 | наша карта (не семейство) | стейджится, opt-in | нет (таблица в компоненте есть) | `auto` её не берёт: `AUTO_USES_TABLE=False`, `AUTO_ARCHS` без gfx1100 (`hipblaslt_tuning.py:34,37,253`) | `STRATA_HIPBLASLT_TABLE=on` / `"hipblaslt_table": true` |
+| DFlash2 на gfx1100 | Qwen3.8 (спекулятивный decode) | — | это про основную модель: статус `untested`, а `--draft-fallback none` жёсткий | ни один семейный флаг этого не чинит; тема для замеров (§ 6) | `--draft dflash2` с пометкой «untested» |
+
+#### Взаимоисключающие профили: собрать под другую модель без компромисса
+
+Жёсткий конфликт ровно один — геометрия движка (одна на сборку). Он оформлен группой
+USE-флагов, которые нельзя включить одновременно
+(`REQUIRED_USE`: `?? ( model-flashnext model-q4lite )`), а не молчаливым выбором в ebuild.
+Проверено на этой машине через `portage.dep.check_required_use`: текущий набор владельца
+(её `package.use` + дефолты IUSE) принимается без изменений, а `model-flashnext model-q4lite`
+вместе — отклоняется.
+
+```bash
+# как сейчас: дефолт +model-flashnext, поведение установленного пакета не меняется
+emerge -1 =sci-misc/strata-9999::sokol08-overlay
+# под Qwen4-35B-A3B (GGUF IQ*/.strata v6 + Q4S) - ценой Qwen3.8-Flash-Next в этом движке
+USE="-model-flashnext model-q4lite" emerge -1 =sci-misc/strata-9999::sokol08-overlay
+```
+
+Это тот же `slot=0` и тот же `PV`: сборка другого профиля **заменяет** установленный движок
+(компонент `engine/<ver>-<plat>-<backend>` пересоздаётся), оба профиля рядом не ставятся.
+`emerge -pv` новых флагов от владельца не требует — у группы есть дефолт, и
+`/etc/portage/package.use` менять не нужно. `pkg_pretend` warning-ом говорит, что профиль
+несовместим с карточкой/моделью, `pkg_postinst` — какой профиль активен и чего в нём нет.
+
+FLAG-MAP: флаг → что реально меняет в сборке → с чем несовместим → что теряют другие:
+
+| флаг | что меняет | несовместимость (REQUIRED_USE) | что теряют другие профили/семейства |
+|---|---|---|---|
+| `+model-flashnext` (дефолт) | `-DSTRATA_GEOMETRY=flash_next` | `?? ( model-flashnext model-q4lite )` — не более одного; оба сразу portage отклоняет | у q4lite-профиля нет ядер Qwen3.8 (IQ3_S не стартует) |
+| `model-q4lite` | `-DSTRATA_GEOMETRY=q4_lite`; в этой геометрии включаются `STRATA_Q4S`/`STRATA_Q4_OPT` (`strata_geometry.cmake:39-51`) | тот же `?? ( … )` | путь Qwen3.8-Flash-Next отсутствует в этом движке |
+| `+inkling` | `-DSTRATA_BUILD_INKLING=`/`-DSTRATA_BUILD_INKLING2=` (бинарь `strata-inkling`, HIP-подряддел `src/inkling2/CMakeLists.txt:242-243`) | — (дефолт ON = как в установленном пакете) | `-inkling` убирает движок, который ждут модели Inkling-2-Mini |
+| `hy4` | `-DSTRATA_BUILD_HY4=ON` (бинарь `strata-hy4`, CUDA/HIP) | — (GPU-бэкенд и так обязателен: `?? ( cuda hip )`) | не мешает никому; цена — компайл и VRAM при запуске |
+| `ling32` | `-DSTRATA_BUILD_LING32=ON` (бинарь `strata-ling32`) | `ling32? ( cuda )` | на HIP не проверен (апстрим: CUDA/Mode A) |
+| нет флага: `STRATA_BUILD_HY4_FLASH` | не передаётся: tree сам `set(OFF)` вне «CUDA без HIP» | — | на ROCm недоступен ни при каких USE |
+| нет флага: `STRATA_PF_FUSED` | не cmake-опция: env / run-config (`prefill.cpp:350-356`) | — | runtime-конфликт с hipBLASLt-таблицей gfx1100 → мерить по очереди |
+| нет флага: `dsv41` | не вводим: движок выведен из Strata (`terminal/strata_control/retired.py:4-6`) | — | — |
+
+Пустых «для документации» флагов нет: `model-*` переключают `-DSTRATA_GEOMETRY`,
+`hy4/ling32/inkling` — `-DSTRATA_BUILD_*`. Если в группе геометрий не включён ни один флаг,
+ebuild всё равно берёт `flash_next` (дефолт `+model-flashnext`, он же фолбэк `usex`), поэтому
+путь Qwen3.8-Flash-Next не зависит от действий владельца. `USE="model-flashnext model-q4lite"`
+вместе portage не примет; `+ling32` с `USE=hip` не примется (`ling32? ( cuda )`, проверено),
+а ровно один GPU-бэкенд и так гарантирует существующая группа `?? ( cuda hip )`.
+
+Что НЕ менялось намеренно: `STRATA_GEOMETRY=flash_next`, состав патчей, все прежние
+`-DSTRATA_*`, `REQUIRED_USE`, closure `tools`. Новые флаги либо уже были включены в дереве
+(`inkling`), либо выключены и там, и у нас (`hy4`, `ling32`).
+
+
 
 Control перепроверяет хеши файлов при каждом старте (`ebuild:1432-1433`), поэтому новые ридеры
 должны быть **вписаны в `files[]`**:

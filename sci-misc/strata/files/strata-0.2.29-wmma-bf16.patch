@@ -12,6 +12,16 @@
 # mma() = __builtin_trap()), СОЗНАТЕЛЬНО НЕ патчится: он не достижим при gfx1100/gfx1201 и в
 # соседней _Float16-заглушке (:155) upstream тоже оставляет нативный тип.  Тот же typedef жив в
 # engine/sycl/src/prefill/kernels.dp.cpp:2216 (SYCL, не HIP) - вне контура нашего USE.
+#
+# Сверка с ::pf4public (2026-12-11, линия STRATA-PATCHES, нормализация диффов + dry-run по
+# обоим нашим деревям): их wmma-bf16-r2.patch покрывает ровно Те же 5 ханков, что и этот
+# (wmma_gemm.cu:86,505; kernels.cu um_b16; hip_unsloth_wmma.hpp:169,186) - отличий по
+# typedef'ам, ядрам и квантам нет, надмножеством он не является. wmma-bf16-r1.patch - их
+# подмножество (3 ханка, без hip_unsloth_wmma.hpp, т.е. БЕЗ активной для gfx1100 ветки :189).
+# Их wmma-bf16.patch и llama-wmma-bf16.patch на 0.2.29/HEAD не ложатся (layout без engine/,
+# ggml/src/ggml-cuda/mma.cuh в 0.2.28+ удалён).  Оба наших и их патча сразу применять нельзя:
+# второй отваливается как уже применённый, поэтому здесь ОДИН патч, и наш - он несёт этот
+# комментарий с якорями и списком того, что намеренно не патчится.
 --- a/engine/src/prefill/wmma_gemm.cu
 +++ b/engine/src/prefill/wmma_gemm.cu
 @@ -86,7 +86,7 @@
