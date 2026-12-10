@@ -311,9 +311,56 @@ ldd "$E"strata-vision-hip | grep "not found"      # пусто: ROCm 10.2 бер
 падал с `ModuleNotFoundError: No module named 'tools.gguf_reader'` (`strata components` жив:
 он `tools` не трогает). Фикс — `insinto "/${libdir}"` перед блоком. Проверка после merge:
 ```sh
-equery f sci-misc/strata | grep -c '^/usr/lib64/strata/tools/.*[.]py$'   # 44
+equery f sci-misc/strata | grep -c '^/usr/lib64/strata/tools/.*[.]py$'   # 0.2.28 — 44, 0.2.29 — 46
 PYTHONPATH=/usr/lib64/strata python3 -c 'import tools.gguf_reader, tools.strata_tokenizer' && echo 'tools OK'
 STRATA_VISION_STATUS=1 strata launch          # без traceback: engine + readers + BUILD.json
+```
+
+### 5.1.2 Движки и модели: что даёт пакет и чего не хватает для тюнинга
+
+Раздел написан по дереву `v0.2.29` и фиду `sequence 154` (чтение, 2026-12-10; ничего не
+собиралось и не ставилось).
+
+**Что ставит наш ebuild** — один класс компонентов, `engine`:
+движок `0.<ENGINE_PV>-linux-x86_64-hip-rx7900` (`ENGINE_PV` — версия CMake-проекта
+`engine/CMakeLists.txt`, не `${PV}`: 0.1.75.0 в 0.2.28, **0.1.77 в 0.2.29**, 0.1.78 на
+HEAD `7db50583…`), плюс `data/` с тюнинговыми таблицами релиза, плюс python-пакет `tools`
+(см. 5.1.1). SONAME ROCm (`libamdhip64`, `librocblas`, `libhipblaslt`) не бандлятся —
+`SYSTEM-LIBS.txt` в компоненте говорит «бери из системы».
+
+**Что рантайм добирает из фида** (наш пакет этого не ставит и не собирает):
+
+| класс фида | у `sequence 154` | как относится к нам |
+|---|---|---|
+| `control` | 2 пакета (linux, windows), версия 0.1.78 | ставится терминалом из фида, не ebuild-ом |
+| `shape_engines` | 54 пакета, отдельный `build_id 4da72cca05cc` | hip-семейство накрывает gfx1100-1103 + gfx1150; это НЕ наш компонент |
+| `dsv41` | 5 пакетов | замороженное DeepSeek-семейство (`feed_tool.py --carry-dsv41`) |
+| `drafters` | 2 пака | DFlash2 `q4_0-bf16sel` (только sycl) и `q4_0-selq4` (hip-бэкенд); данные, не движки |
+| `engine` | 14 пакетов | cuda 12.9/13.0, hip+rocm для gfx1151 / gfx1030-32 / gfx1100-1102 / gfx1200-01, sycl, metal — наш ebuild собирает этот класс сам, одной сборкой под gfx1100 |
+
+**Чего в нашей поставке не хватает для тюнинга под qwen4** (проверено чтением, без сборки):
+
+- `data/dflash2-tuned/` у нас содержит **только `LICENSE` и `NOTICE.md`** — самих тюнинговых
+  таблиц DFlash2 в пакете нет (`ls /usr/lib64/strata/data/dflash2-tuned`, 2 файла). Тюнинг
+  DFlash2 приходит только из фида, поэтому «улучшить draft под qwen4» вне фида невозможно.
+- Границу «тюнинговый инструмент установлен / не установлен» задаёт сам `package_terminal.py`,
+  а не наш список. Из `terminal/tools/{calibrate,quantscope,make_profile,strata_bench,iq_pack,
+  mtp_pack,dflash2_pack}.py` в closure `tools` 0.2.29 есть все, **кроме `make_profile`**
+  (посчитано чтением `INSTALLER_TOOLS`/`INSTALLER_SCRIPTS`/`setup_tool_imports`/`local_imports`/
+  `TOOLS_SUBSET`). ⚠️ Это поправка к более раннему выводу «тюнинг-скрипты не входят в closure».
+- Картинки (vision) на RDNA3 апстрим по-прежнему не считает рабочими: `docs/AMD_HIP.md` —
+  ридер держит ~1.4 ГиБ VRAM и «has not run on an RDNA3 card (gfx1100-gfx1102)», а строка
+  `Pictures` таблицы оставляет CPU-ридер при <24 ГиБ VRAM и при неудачном старте GPU-ридера.
+  Под `USE=vision` компонент собирается, но в приложении Compact/Balanced/Ultra на AMD выключены.
+
+**Проверка, что ридеры на месте** — это НЕ `--help` (ридеры отвечают
+`unknown argument --help`, exit 2; см. 5.1):
+
+```sh
+V=$(equery f sci-misc/strata | grep '/strata-vision' | head -1)
+"$V" 2>&1 | grep -q mmproj && echo 'vision reader жив'   # подпись аргументов, не подсказка
+ldd "$V" | grep -c 'not found'                           # должно быть 0: ROCm из системы
+equery f sci-misc/strata | grep -c '^/usr/lib64/strata/tools/.*[.]py$'   # 0.2.29 — 46
 ```
 
 ### 5.2 Манифест компонента (`engine-component.json`, `schema_version 2`)
@@ -490,6 +537,12 @@ emerge -av sci-misc/strata         # equery/portageq покажут pf4public 99
 ---
 
 ## 9. Источники (перечитано/проверено чтением 2026-12-06)
+
+Перечитано заново под релиз 0.2.29 (2026-12-10, только чтение): дерево тега `v0.2.29`
+(`c9eea967…`), снапшот HEAD `7db50583…`, `tools/packaging/package_terminal.py`,
+`engine/cmake/*.cmake` (список `option()`), `terminal/requirements.txt`, `docs/AMD_HIP.md`
+(строка `Pictures` и абзац про RDNA3), локальный фид `sequence 154`. Компиляции и установки
+не было; раздел 5.1.2 — результат этой проверки.
 
 - `sci-misc/strata/strata-0.2.28.ebuild`: `:66-81` (диагноз vision, `GPU_MIN_VRAM_GB = 23.5`,
   warning про RDNA3), `:83-92` (системные SONAME, ничего не бандлится), `:96-105` (строки

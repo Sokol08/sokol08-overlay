@@ -18,7 +18,8 @@
 #   - KEYWORDS="": a moving tree is not a tested release, see its own comment;
 #   - S= names the root folder the snapshot archive really contains - measured on this
 #     box, see the comment over S;
-#   - PATCH_PV: files/ keeps the two patches under their 0.2.28 names, and the live
+#   - PATCH_PV: files/ keeps the two patches under release names (0.2.29 since the bump),
+#     and the live
 #     ebuild asks for exactly those names, see PATCH_PV;
 #   - STRATA_LIVE_PIN takes the place of 0.2.28's tag-commit variable in all three
 #     places that used it, so the live commit is recorded in the component's BUILD.json
@@ -40,6 +41,49 @@
 # The 0.2.28 deltas that change the ebuild are listed under "WHAT CHANGED IN 0.2.16+"
 # below; the flags of both lineages stay compatible (see "USE FLAGS").
 #
+#
+# PIN 7db50583baa0cb355bcb156cd51651260c771546 (HEAD, read 2026-12-08; snapshot re-read
+# by reading only, 2026-12-10): ENGINE_PV is 0.1.78 here; the CMake option() set of
+# engine/cmake grew STRATA_BUILD_BRIDGE and STRATA_Q4S and lost nothing, so every
+# -DSTRATA_* this ebuild passes is still valid; the tools closure of
+# package_terminal.py is 45 unique names (+ chat.py + highlight.py = 47 .py), with
+# INSTALLER_TOOLS / INSTALLER_SCRIPTS / setup_tool_imports / local_imports /
+# TOOLS_SUBSET / ROOT / REPO all still present; terminal/bin/strata and
+# strata_cli.version() (which reads the VERSION file src_install writes) are unchanged;
+# both patches apply clean at the pin, so PATCH_PV below stays on the release names.
+# Nothing at this pin broke the ebuild, so no hardcode was re-fitted.
+#
+#
+# STRATA_COMPONENT_CLASSES=engine   # stub, inert on purpose: this package builds ONE class
+# Upstream ships several component classes; the "be ready to tune for every engine and
+# model" work has to start by naming them (feed sequence 154, read 2026-12-10; member
+# names come from tools/packaging/feed_tool.py: engine / control / shape_engines /
+# dsv41 / drafters):
+#   engine        14 packages - cuda 12.9/13.0, hip+rocm for gfx1151 / gfx1030-32 /
+#                               gfx1100-1102 / gfx1200-01, sycl, metal. THIS ebuild builds
+#                               exactly this class: engine/CMakeLists.txt (plus the sycl/
+#                               and metal projects, which we do not use), one binary per
+#                               backend+arch, installed as 0.<ENGINE_PV>-linux-x86_64-hip-rx7900.
+#   shape_engines 54 packages - separate versioning, their own build_id 4da72cca05cc; the
+#                               hip family covers gfx1100-1103 + gfx1150. Built from the
+#                               same tree through the model-building options of
+#                               engine/cmake: STRATA_BUILD_HY4, STRATA_BUILD_HY4_FLASH,
+#                               STRATA_BUILD_INKLING, STRATA_BUILD_INKLING2,
+#                               STRATA_BUILD_LING32, STRATA_BUILD_SPLIT, STRATA_Q6K_EXPERTS,
+#                               STRATA_BW_Q4_BUILD, STRATA_HALO_Q4_BUILD. We pass only
+#                               STRATA_BUILD_SPLIT; the packing entry points for the class
+#                               are tools/packaging/{make_model_release.py,feed_tool.py}.
+#   dsv41          5 packages - the frozen DeepSeek family, carried in the feed by
+#                               feed_tool.py --carry-dsv41 (not built by us).
+#   drafters       2 packs    - DFlash2 draft packs: q4_0-bf16sel (sycl only) and
+#                               q4_0-selq4 (hip backend). Data, not engines.
+#   control      0.1.78 linux + windows - runtime side component the terminal fetches
+#                               from the feed; never built by an ebuild.
+# The STRATA_MMQ* / STRATA_PF_FUSED / STRATA_PREFILL_FUSED knobs are NOT cache options of
+# engine/cmake (option() list checked): they live in the engine sources and in
+# tools/packaging/engine_targets.sh, so there is nothing to -D here for them.
+# Nothing above is switched on: no new USE flag, no extra define, no default change.
+#
 # LAYOUT. /usr/$(get_libdir)/strata + /usr/bin/strata, i.e. ::pf4public's layout, so
 # the user's component store, run configs and model folders survive the switch from
 # that package (unmerge it first: pkg_pretend says so, the file collision would abort
@@ -56,8 +100,8 @@
 # WHAT CHANGED IN 0.2.16+, verified in the v0.2.28 tree (/tmp/opencode/strata-028) and
 # NOT in the old 0.2.15 names this ebuild used to carry:
 #   - The engine's CMake project is engine/CMakeLists.txt (project(strata VERSION
-#     0.1.75.0), cmake_minimum_required 3.24); the repo root has no CMakeLists.txt at
-#     all, the terminal moved to terminal/, so CMAKE_USE_DIR is set in src_prepare.
+#     0.1.78 at this pin, 0.1.77 in v0.2.29), cmake_minimum_required 3.24); the repo root has no CMakeLists.txt
+#     at all, the terminal moved to terminal/, so CMAKE_USE_DIR is set in src_prepare.
 #   - llama.cpp's MMQ prompt kernels are GONE from the tree: engine/CMakeLists.txt:108
 #     is the only switch in that region and :109-110 says it in words ("llama.cpp's MMQ
 #     prompt kernels are no longer in the tree (0.2.16)"), engine/cmake/backends/
@@ -170,20 +214,22 @@ EAPI=8
 MY_PV="${PV%%-r*}"	# patch and launcher file names must not follow a -rN bump
 
 # PATCH_PV: the files/ names of the patches this live ebuild applies. files/ holds them
-# under their release names - files/strata-0.2.28-disable-updater.patch and
-# files/strata-0.2.28-wmma-bf16.patch - and those files are NOT renamed or duplicated
-# for a live ebuild, so the live ebuild must ask for the release names. This is the one
-# place where 9999 does NOT follow ${PV}; it is a documented deviation, not an oversight.
-# If a future pin drifts away from them, add files/strata-9999-disable-updater.patch
-# (and friends) and set PATCH_PV="${PV}" here - do not rebase the 0.2.28 patches, the
-# 0.2.28 ebuild depends on their current form.
-PATCH_PV="0.2.28"
+# under release names, and the live ebuild asks for the newest release's names:
+# files/strata-0.2.29-disable-updater.patch and files/strata-0.2.29-wmma-bf16.patch.
+# Those two are byte-identical copies of the 0.2.28 files - the 0.2.28 patches were left
+# untouched, and both still apply to this pin ("patch -p1 --dry-run" over the snapshot
+# tree, silent, checked 2026-12-10). This is the one place where 9999 does NOT follow
+# ${PV} (PV is 9999); it is a documented deviation, not an oversight. If a future pin
+# drifts away from them, rebase into files/strata-9999-disable-updater.patch (and
+# friends) and set PATCH_PV="${PV}" here.
+PATCH_PV="0.2.29"
 
 REPO="https://github.com/Niko1221/Strata"
 
 # STRATA_LIVE_PIN: the commit HEAD pointed at when this ebuild was written - this is
 # the live source, and the ONLY thing that says which tree gets built. How to bump it:
-#   git ls-remote https://github.com/Niko1221/Strata HEAD      # f60fcb314f0e6e58f0609fbcd1b1e83eb263e800, read 2026-12-05
+#   git ls-remote https://github.com/Niko1221/Strata HEAD      # 7db50583baa0cb355bcb156cd51651260c771546, read 2026-12-08
+#   (HEAD of the v0.2.29 release line, whose tag points at c9eea9679fa71b2bb73b4e46128d8b91748c93d1)
 # then replace the sha below and re-create the Manifest, because the source distfile
 # strata-9999.tar.gz is that commit's snapshot and its hash changes with it:
 #   ebuild --force /home/sokol08/IdeaProjects/sokol08-overlay/sci-misc/strata/strata-9999.ebuild manifest
@@ -192,7 +238,7 @@ REPO="https://github.com/Niko1221/Strata"
 # The snapshot archive has no .git either, so upstream's packaging would report the
 # build commit as unknown - STRATA_COMMIT below hands it to the Control staging and
 # BUILD.json records it in "source".
-STRATA_LIVE_PIN="f60fcb314f0e6e58f0609fbcd1b1e83eb263e800"
+STRATA_LIVE_PIN="7db50583baa0cb355bcb156cd51651260c771546"
 
 # The ROCm of this box: dev-util/hip-10.2.0-r1 (SLOT 0/10.2), hipBLAS/hipBLAS-common/
 # hipBLASLt/rocBLAS 10.2.0, all installed under /usr and NOT under /opt/rocm. The rocm
@@ -242,7 +288,7 @@ SRC_URI="
 "
 # S is the folder the snapshot archive actually contains, measured on this box for this
 # pin (tar tzf "$(portageq envvar DISTDIR)/strata-9999.tar.gz" | head -1 ->
-# Strata-f60fcb314f0e6e58f0609fbcd1b1e83eb263e800/). Note that the -> rename renames the DISTFILE, not the folder inside
+# Strata-7db50583baa0cb355bcb156cd51651260c771546/). Note that the -> rename renames the DISTFILE, not the folder inside
 # the archive: GitHub names that folder after the ref in the URL, i.e. the full sha -
 # so S cannot be ${WORKDIR}/Strata-${PV} here and is derived from the pin instead.
 S="${WORKDIR}/Strata-${STRATA_LIVE_PIN}"
@@ -866,7 +912,7 @@ src_prepare() {
 	fi
 
 	# the engine version, for the component folder name and its manifest: the CMake
-	# project version of engine/CMakeLists.txt (0.1.75.0 for 0.2.28), NOT ${PV}.
+	# project version of engine/CMakeLists.txt (0.1.78 at this pin, 0.1.77 in v0.2.29), NOT ${PV}.
 	ENGINE_PV=$(sed -n 's/^[[:space:]]*project([^)]*VERSION[[:space:]]*\([0-9][0-9.]*\).*/\1/p' \
 		"${S}/engine/CMakeLists.txt" | head -n 1)
 	if use cuda || use hip; then
@@ -1586,7 +1632,7 @@ pkg_postinst() {
 		elog "  ldd \"\$E\"strata-vision-hip | grep 'not found'   # пусто: ROCm comes from the system"
 		elog "And the terminal's python package tools/ must be owned by this package -"
 		elog "  without it strata launch dies on \"No module named 'tools.gguf_reader'\":"
-		elog "  equery f sci-misc/strata | grep -c '^/${libdir}/tools/.*[.]py$'   # 44"
+		elog "  equery f sci-misc/strata | grep -c '^/${libdir}/tools/.*[.]py$'   # 47 (45 closure names + chat.py + highlight.py)"
 		elog "Then in the desktop app, turn on 'Read pictures' for the model (the model"
 		elog "downloads its mmproj file next to the GGUF); doctor/serve write the reader"
 		elog "section of the run config. A GPU reader that fails to start falls back to the"
