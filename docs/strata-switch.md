@@ -512,6 +512,46 @@ print("GPU_MIN_VRAM_GB:", v.GPU_MIN_VRAM_GB, "default@24GB:", v.default_mode(24.
 
 Полная матрица «класс движка/семейство модели → чем собирается (cmake-цели, якоря файл:строка) → чем упаковать → чем мерить» — в `docs/strata-engines-readiness.md` (read-only исследование по снапшотам v0.2.29 и HEAD; репозиторий и система при исследовании не менялись).
 
+### 5.1.4. Окружение Strata: ревизия /etc/environment (2026-12-11)
+
+Запрошено владельцем: оставить только то, что полезно на RX 7900 XTX (gfx1100) и
+Qwen3.8-Flash-Next (пак IQ3_S). Критерий «полезно»: переменная (а) читается движком
+(`std::getenv` в снапшотах v0.2.29 и HEAD — имена совпали полностью, ни одна из наших
+не переименована), (б) меняет поведение именно на gfx1100/этом паке, (в) не ставится
+самим движком (arch-defaults) или лаунчером (run-config/UI). Подтверждение брал из живого
+лога `~/.local/share/strata/install/strata-iq3_s.log`.
+
+Оставлено (6 строк, блок в конце `/etc/environment`):
+
+| Переменная | Якорь чтения | Почему осталась |
+|---|---|---|
+| `STRATA_HIPBLASLT_TABLE=on` | `engine/src/prefill/gemm.cu:289-350` | на gfx1100 таблица opt-in; лог: `hipBLASLt tuning enabled (32 rows, gfx1100, version 100500)` |
+| `STRATA_PF_FUSED` — **не в env** | `generate.cpp:13669`, лог `prompt experts on the fused int8 kernels (STRATA_PF_FUSED=1)` | его включает переключатель приложения; гонять A/B надо в run-config, а не здесь |
+| `STRATA_PF_GEMM=1` | `prefill.cpp:1106` | fused prompt GEMM на матричных ядрах gfx11; он же условие `STRATA_PF_PAD` |
+| `STRATA_PF_SWITCH_MIN_T=4096` | `prefill.cpp:1018` (дефолт 0) | переключения численности только на чанках ≥ 4096 токенов |
+| `STRATA_SCORES_THREAD=1` | `kernels/qsa_scores_gfx1100_parity.cpp:130` | gfx1100-ветка QSA-скоринга |
+| `STRATA_GDN_CHUNKED=1` | `prefill/kernels.cu:1323` | chunked-рекурренция gated delta rule, RDNA2/3 |
+| `STRATA_IO_THREADS=32` | `platform/direct_file.cpp:64` (дефолт Linux 16) | очередь pread expert-файлового слоя; при `expert tiers: file … MB read` стоит перемерить |
+
+Снято и почему:
+
+| Снято | Причина |
+|---|---|
+| `STRATA_TOPK_STREAM=0` | **вредно для нашей карты**: `=0` возвращает register-ядро, а upstream в `kernels/cuda/qsa_select.cu:4262-4272` прямо пишет, что на HIP/gfx11 широкий kernel нужен («gfx11 has no sm_90 cluster path and fell to the ref radix past the register kernel's reach»). Дефолт (=1) быстрее |
+| `STRATA_PIN_GUARD=0` | снимает guard у pin-слоя экспертов (`core/expert_source.cpp:4410`, дефолт 1) — на машине, которая и так живёт на 24.6/25.8 ГиБ VRAM, это лишний риск |
+| `STRATA_HIPBLASLT_VERBOSE=0` | проверка **на наличие**, а не на значение (`gemm.cu:221`): `=0` не выключает, а включает сводку с фолбэками. Строка была помечена «временная диагностика» — удалена; включать только на время замера |
+| `STRATA_PREFILL_MMQ=1` | no-op: код смотрит только `== 0` (`prefill.cpp:422`), по умолчанию путь и так включён |
+| `STRATA_MMQ_KQ=1` | движок сам ставит его для семейства Flash-Next (`qwen35/q36_engine.cu:5426`, `setenv(..., "1", 0)`); при `STRATA_PF_FUSED=1` experts и так идут на fused-ядра, в логе строки `dense MMQ on` нет — MMQ-путь для dense не задействован, поэтому и `STRATA_DENSE_MMQ=1` снят (проверить при смене пака на UD-Q4_K_XL: тогда `gemm.cu:1429` должен напечатать `dense MMQ on`. **Куда возвращать, если запускаешь UD-паки**: не в `/etc/environment`, а в run-config этого профиля — `~/.local/share/strata/install/strata-qwen4-35b-a3b-ud-q4_k_xl.json` и `strata-unsloth-ud-q2_k_xl.json` уже принимают блок `"STRATA_…": "1"` (образец: `strata-iq3_s.json` несёт `STRATA_WATCHDOG_S`/`STRATA_RAM_KEEP_GIB`). Именно для UD/Q4_K этот флаг может быть полезен, а для IQ3_S он инертен — это и есть конфликт профилей) |
+| `STRATA_WATCHDOG_S=360` | перекрывается run-config: в `strata-iq3_s.json` стоит `STRATA_WATCHDOG_S=120`, и в окружении живого процесса видно 120. Осмыслить значение: префил 191 925 токенов = 74.7 с, watchdog 120 с — запас тонкий |
+| `HSA_USERPTR_FOR_PAGED_MEM=0` | в ROCm 10.2 (`/usr/lib64/libhsa-runtime64.so.1.21.0`) этой строки нет (`HSA_ENABLE_SDMA` есть) — переменная мертва |
+| дубликаты `STRATA_SCORES_THREAD` ×3, `STRATA_HIPBLASLT_TABLE` ×2, стиль `export KEY=…` | pam_env понимает и `export `, но mixed-стиль маскирует, какая строка реальная; теперь один блок, без `export` |
+
+Доставка проверена без выхода из сессии: `pam_env.so` стоит в `system-login`/`su`, поэтому
+`su - sokol08 -c 'env | grep ^STRATA_'` показывает ровно 6 оставленных переменных.
+Пересборка/перезапуск не нужны — `/etc/environment` читается при входе, живой движок
+(0.1.75.0) не трогали; новый набор подхватится при следующем старте модели.
+Бэкап: `/root/env-backup/etc-environment.2026-12-11`.
+
 ## 6. Замер скорости «до/после» (инструкции; агент ничего не замерял)
 
 Условия постоянства: **тот же GGUF-пак, та же карта, тот же `--max-context`, тот же режим
