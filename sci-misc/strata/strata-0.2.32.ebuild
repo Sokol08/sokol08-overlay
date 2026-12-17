@@ -26,9 +26,14 @@
 #     anchors are still update_cmd.py:35 (DEFAULT_FEED) and src-tauri/tauri.conf.json:69
 #     (endpoints), wmma_gemm.cu and hip_unsloth_wmma.hpp are byte-identical to 0.2.29, so
 #     the wmma grep guard still matches wmma_gemm.cu:508 once ("typedef __bf16 hb16");
-#   - the tools closure of package_terminal.py: 45 unique module names (44 in 0.2.29; the
-#     one new name is qwen4_mtp_strata_rt, INSTALLER_SCRIPTS 11 -> 12), plus chat.py and
-#     highlight.py staged by name = 47 .py under ${libdir}/tools;
+#   - the tools closure of package_terminal.py, recomputed on the release tree 2026-12-17
+#     with the very script src_install runs: 47 unique module names (46 in v0.2.29; the one
+#     new name is qwen4_mtp_strata_rt, INSTALLER_SCRIPTS 11 -> 12), every entry resolving to
+#     a real terminal/tools/<name>.py, plus chat.py and highlight.py staged by name =
+#     49 .py under ${libdir}/tools. (The 45/47 pair quoted by the 0.2.29 and 9999 headers is
+#     what the PIN 7db5058 installs - equery f on that merge gives 47 - one name fewer than
+#     the v0.2.29 tag, so verify an install against the closure of ITS OWN tree, not against
+#     a remembered number.)
 #     INSTALLER_TOOLS / INSTALLER_SCRIPTS / setup_tool_imports / local_imports /
 #     TOOLS_SUBSET / ROOT / REPO are all still there after that change, so the closure
 #     stays computed, not guessed (the header's 9a7956e fix keeps working);

@@ -51,8 +51,9 @@
 # engine/CMakeLists.txt + engine/cmake, 42 counting the sycl/metal/split/q4lite projects,
 # diff empty), so all 26 -DSTRATA_* this ebuild really passes are still declared at the
 # pin - matched name by name against the tree, not inherited from the release; the tools
-# closure of package_terminal.py is 45 unique names (+ chat.py + highlight.py = 47 .py,
-# and every closure entry resolves to a real file under terminal/tools), with
+# closure of package_terminal.py is 47 unique names (+ chat.py + highlight.py = 49 .py,
+# and every closure entry resolves to a real file under terminal/tools; identical name set
+# to v0.2.32, diff empty), with
 # INSTALLER_TOOLS / INSTALLER_SCRIPTS / setup_tool_imports / local_imports /
 # TOOLS_SUBSET / ROOT / REPO all still present; terminal/bin/strata and
 # strata_cli.version() (terminal/strata_cli/__init__.py:18, which reads the VERSION file
