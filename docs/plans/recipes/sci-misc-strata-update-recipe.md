@@ -17,7 +17,7 @@
 2. Новый эбилд = копия предыдущего + точечные ханки (у 0.2.32: 29 ханков, 1787 строк):
    `STRATA_TAG_COMMIT` (sha АННОТИРОВАННОЙ МЕТКИ, см. глоссарий реестра) + номерные якоря.
    правки якорей — python-скриптом с `assert count==1` на каждую пару (см. реестр).
-3. Имена патчей в files/ задаёт `PATCH_PV` (не `${PV}`): copies under `strata-<релиз>-*.patch`,
+3. Имена патчей в files/ задаёт `PATCH_PV` (не `${PV}`): копии файлов патчей кладутся под `strata-<релиз>-*.patch`,
    хунки обновлять только если dry-run падает; grep-guard wmma делает патч no-op, если upstream починился.
 4. Проверка без сборки (быстро и достаточно для commit): `ebuild --force … manifest`, затем
    `DISTDIR=/tmp/opencode/distfiles PORTAGE_TMPDIR=… PORTAGE_USERNAME/GRPNAME=$USER ebuild …
