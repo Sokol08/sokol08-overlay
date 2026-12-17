@@ -18,7 +18,7 @@
 #   - KEYWORDS="": a moving tree is not a tested release, see its own comment;
 #   - S= names the root folder the snapshot archive really contains - measured on this
 #     box, see the comment over S;
-#   - PATCH_PV: files/ keeps the two patches under release names (0.2.29 since the bump),
+#   - PATCH_PV: files/ keeps the two patches under release names (0.2.32 since the bump),
 #     and the live
 #     ebuild asks for exactly those names, see PATCH_PV;
 #   - STRATA_LIVE_PIN takes the place of 0.2.28's tag-commit variable in all three
@@ -27,8 +27,9 @@
 #     desktop Control staging.
 # Comments that state a 0.2.28 fact (a file:line of that tree, the 526 packages of its
 # Cargo.lock) describe the release this machinery was derived from. The pin above is a
-# mainline commit that merges v0.2.28 ("Merge v0.2.28 (e654c31512) into main", read from
-# the GitHub API for this sha), so those facts still hold for the pinned tree. What
+# mainline commit that carries v0.2.32 (GitHub compare v0.2.32...<pin> = ahead_by 81,
+# behind_by 0, i.e. HEAD of the line that becomes 0.2.33), so every fact below that claims
+# to hold "at this pin" was re-read on that tree, not inherited. What
 # protects them if a later pin drifts: the grep guard of the wmma patch makes it a no-op
 # once upstream fixes the typedef, src_configure re-reads ENGINE_PV from the tree, and
 # PATCHES is deliberately NOT guarded, so a stale updater-feed patch fails the merge with
@@ -42,15 +43,34 @@
 # below; the flags of both lineages stay compatible (see "USE FLAGS").
 #
 #
-# PIN 7db50583baa0cb355bcb156cd51651260c771546 (HEAD, read 2026-12-08; snapshot re-read
-# by reading only, 2026-12-10): ENGINE_PV is 0.1.78 here; the CMake option() set of
-# engine/cmake grew STRATA_BUILD_BRIDGE and STRATA_Q4S and lost nothing, so every
-# -DSTRATA_* this ebuild passes is still valid; the tools closure of
-# package_terminal.py is 45 unique names (+ chat.py + highlight.py = 47 .py), with
+# PIN 4f07a6b1821ddb9f367ed113d68341d7761b1ceb (HEAD, read 2026-12-17; the GitHub API
+# names it "Merge x1-rtx30-defaults 9e9b983e0b (owner 0.2.33: EXACT on discrete RTX 30
+# cards of 20 GB or more...)", committed 2026-12-16T08:09:24Z): ENGINE_PV is 0.1.83 here
+# (engine/CMakeLists.txt:13; 0.1.81 in v0.2.32, 0.1.78 in the pin this line replaces); the
+# option(STRATA_*) set did NOT move between v0.2.32 and this pin (29 names under
+# engine/CMakeLists.txt + engine/cmake, 42 counting the sycl/metal/split/q4lite projects,
+# diff empty), so all 26 -DSTRATA_* this ebuild really passes are still declared at the
+# pin - matched name by name against the tree, not inherited from the release; the tools
+# closure of package_terminal.py is 45 unique names (+ chat.py + highlight.py = 47 .py,
+# and every closure entry resolves to a real file under terminal/tools), with
 # INSTALLER_TOOLS / INSTALLER_SCRIPTS / setup_tool_imports / local_imports /
 # TOOLS_SUBSET / ROOT / REPO all still present; terminal/bin/strata and
-# strata_cli.version() (which reads the VERSION file src_install writes) are unchanged;
-# both patches apply clean at the pin, so PATCH_PV below stays on the release names.
+# strata_cli.version() (terminal/strata_cli/__init__.py:18, which reads the VERSION file
+# src_install writes) are unchanged; engine/third_party/ggml/VERSION.txt still pins
+# 3cf03257f219afbe7334045ff7c6a06ac68c627d and terminal/requirements.txt is byte-identical
+# to v0.2.32's; app/desktop/src-tauri/Cargo.lock still holds 526 packages (tauri 2.12.4),
+# so the "526 in ${MY_PV}" of the src_unpack ewarn is not stale. Both patches apply clean
+# at the pin ("patch -p1 --dry-run" over the unpacked snapshot, exit 0, checked
+# 2026-12-17: every hunk finds its exact context, the kernels.cu one 1314 lines below its
+# header), so PATCH_PV below stays on the release names - which are the 0.2.32 ones now.
+# The wmma grep guard still fires at this pin: wmma_gemm.cu:508 keeps "typedef __bf16 hb16
+# ...", upstream has NOT fixed the defect, so the patch still does real work. The same 5 of
+# the 7 bf16 WMMA typedefs in the tree are patched, only the line numbers moved with the
+# release (wmma_gemm.cu:89,508; kernels.cu:3994; hip_unsloth_wmma.hpp:172,189) and the two
+# that are left alone stay left alone (hip_unsloth_wmma.hpp:207 - the #else stub whose
+# mma() traps, engine/sycl/src/prefill/kernels.dp.cpp:2216 - the SYCL copy). New at this
+# pin, and not a target either: kernels.cu:4092 "typedef __bf16 um_b8" of the gfx1201
+# wave32 path, inside its own #if defined(__GFX12__) block at :4095 - this box is gfx1100.
 # Nothing at this pin broke the ebuild, so no hardcode was re-fitted.
 #
 #
@@ -102,7 +122,7 @@
 # WHAT CHANGED IN 0.2.16+, verified in the v0.2.28 tree (/tmp/opencode/strata-028) and
 # NOT in the old 0.2.15 names this ebuild used to carry:
 #   - The engine's CMake project is engine/CMakeLists.txt (project(strata VERSION
-#     0.1.78 at this pin, 0.1.77 in v0.2.29), cmake_minimum_required 3.24); the repo root has no CMakeLists.txt
+#     0.1.83 at this pin, 0.1.81 in v0.2.32), cmake_minimum_required 3.24); the repo root has no CMakeLists.txt
 #     at all, the terminal moved to terminal/, so CMAKE_USE_DIR is set in src_prepare.
 #   - llama.cpp's MMQ prompt kernels are GONE from the tree: engine/CMakeLists.txt:108
 #     is the only switch in that region and :109-110 says it in words ("llama.cpp's MMQ
@@ -187,8 +207,9 @@
 # desktop? ( build-online ) and RESTRICT's network-sandbox pair is what allows the fetch.
 #
 # CRATES ARE NOT OFFLINE-READY FOR 0.2.28 - READ BEFORE ADDING A SRC_URI LINE.
-# app/desktop/src-tauri/Cargo.lock of 0.2.28 has 526 packages (tauri 2.12.4) and
-# Cargo.toml sets rust-version = "1.77"; ::pf4public ships the crates of its builds as
+# app/desktop/src-tauri/Cargo.lock of 0.2.28 has 526 packages (tauri 2.12.4; re-read at
+# this pin on 2026-12-17: still 526, still tauri 2.12.4) and Cargo.toml sets
+# rust-version = "1.77"; ::pf4public ships the crates of its builds as
 # one vendor archive in a GitHub release of ITS overlay, folder strata/<old PV>. That
 # archive does not exist for 0.2.28 (checked 2026-12-05 with curl -I, HEAD only:
 # .../releases/download/strata/0.2.28/strata-desktop-0.2.28-crates.tar.xz -> 404, same
@@ -217,30 +238,41 @@ MY_PV="${PV%%-r*}"	# patch and launcher file names must not follow a -rN bump
 
 # PATCH_PV: the files/ names of the patches this live ebuild applies. files/ holds them
 # under release names, and the live ebuild asks for the newest release's names:
-# files/strata-0.2.29-disable-updater.patch and files/strata-0.2.29-wmma-bf16.patch.
-# Those two are byte-identical copies of the 0.2.28 files - the 0.2.28 patches were left
-# untouched, and both still apply to this pin ("patch -p1 --dry-run" over the snapshot
-# tree, silent, checked 2026-12-10). This is the one place where 9999 does NOT follow
+# files/strata-0.2.32-disable-updater.patch and files/strata-0.2.32-wmma-bf16.patch -
+# the same pair the 0.2.32 release ebuild uses, so release and live stay on one patch.
+# The 0.2.28/0.2.29 copies under files/ were left untouched as history. Both 0.2.32 files
+# apply to this pin ("patch -p1 --dry-run" over the snapshot tree, silent, exit 0, checked
+# 2026-12-17). This is the one place where 9999 does NOT follow
 # ${PV} (PV is 9999); it is a documented deviation, not an oversight. If a future pin
 # drifts away from them, rebase into files/strata-9999-disable-updater.patch (and
 # friends) and set PATCH_PV="${PV}" here.
-PATCH_PV="0.2.29"
+PATCH_PV="0.2.32"
 
 REPO="https://github.com/Niko1221/Strata"
 
 # STRATA_LIVE_PIN: the commit HEAD pointed at when this ebuild was written - this is
 # the live source, and the ONLY thing that says which tree gets built. How to bump it:
-#   git ls-remote https://github.com/Niko1221/Strata HEAD      # 7db50583baa0cb355bcb156cd51651260c771546, read 2026-12-08
-#   (HEAD of the v0.2.29 release line, whose tag points at c9eea9679fa71b2bb73b4e46128d8b91748c93d1)
+#   git ls-remote https://github.com/Niko1221/Strata HEAD      # 4f07a6b1821ddb9f367ed113d68341d7761b1ceb, read 2026-12-17
+#   (HEAD of the line that becomes 0.2.33: the v0.2.32 tag points at 5b5df5c206da229f3b68069034b8f85d7eff482b,
+#    and this pin is ahead of it by 81 commits, behind by 0 - read from the GitHub compare API)
 # then replace the sha below and re-create the Manifest, because the source distfile
-# strata-9999.tar.gz is that commit's snapshot and its hash changes with it:
+# strata-9999.tar.gz is that commit's snapshot and its hash changes with it. Fetch that
+# snapshot as the DISTFILE first, then re-create the Manifest:
+#   curl -fL -o /tmp/opencode/distfiles/strata-9999.tar.gz \
+#     https://github.com/Niko1221/Strata/archive/"$NEW_SHA".tar.gz
+#   DISTDIR=/tmp/opencode/distfiles PORTAGE_TMPDIR=/tmp/opencode/portage-tmp \
+#   PORTAGE_USERNAME=sokol08 PORTAGE_GRPNAME=sokol08 \
 #   ebuild --force /home/sokol08/IdeaProjects/sokol08-overlay/sci-misc/strata/strata-9999.ebuild manifest
+#   (the overrides are needed on this box: /var/cache/distfiles is root:portage and no
+#    password sudo exists, and without PORTAGE_TMPDIR + PORTAGE_USERNAME/GRPNAME the
+#    prepare_build_dirs chown(.../distdir, gid=250) kills the phase. The Manifest hashes
+#    do not depend on which DISTDIR the archive was read from.)
 # Nothing else follows the pin by hand: S= is computed from it, and so are the commit
 # marker of BUILD.json "source" / --build-id and STRATA_COMMIT of the desktop Control.
 # The snapshot archive has no .git either, so upstream's packaging would report the
 # build commit as unknown - STRATA_COMMIT below hands it to the Control staging and
 # BUILD.json records it in "source".
-STRATA_LIVE_PIN="7db50583baa0cb355bcb156cd51651260c771546"
+STRATA_LIVE_PIN="4f07a6b1821ddb9f367ed113d68341d7761b1ceb"
 
 # The ROCm of this box: dev-util/hip-10.2.0-r1 (SLOT 0/10.2), hipBLAS/hipBLAS-common/
 # hipBLASLt/rocBLAS 10.2.0, all installed under /usr and NOT under /opt/rocm. The rocm
@@ -289,8 +321,9 @@ SRC_URI="
 	${CARGO_CRATE_URIS}
 "
 # S is the folder the snapshot archive actually contains, measured on this box for this
-# pin (tar tzf "$(portageq envvar DISTDIR)/strata-9999.tar.gz" | head -1 ->
-# Strata-7db50583baa0cb355bcb156cd51651260c771546/). Note that the -> rename renames the DISTFILE, not the folder inside
+# pin (tar tzf /tmp/opencode/distfiles/strata-9999.tar.gz | head -1 ->
+# Strata-4f07a6b1821ddb9f367ed113d68341d7761b1ceb/, measured again on the 2026-12-17
+# snapshot). Note that the -> rename renames the DISTFILE, not the folder inside
 # the archive: GitHub names that folder after the ref in the URL, i.e. the full sha -
 # so S cannot be ${WORKDIR}/Strata-${PV} here and is derived from the pin instead.
 S="${WORKDIR}/Strata-${STRATA_LIVE_PIN}"
@@ -953,7 +986,7 @@ src_prepare() {
 	fi
 
 	# the engine version, for the component folder name and its manifest: the CMake
-	# project version of engine/CMakeLists.txt (0.1.78 at this pin, 0.1.77 in v0.2.29), NOT ${PV}.
+	# project version of engine/CMakeLists.txt (0.1.83 at this pin, 0.1.81 in v0.2.32), NOT ${PV}.
 	ENGINE_PV=$(sed -n 's/^[[:space:]]*project([^)]*VERSION[[:space:]]*\([0-9][0-9.]*\).*/\1/p' \
 		"${S}/engine/CMakeLists.txt" | head -n 1)
 	if use cuda || use hip; then
