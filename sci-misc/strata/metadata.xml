@@ -45,6 +45,28 @@
 			intersected with engine/cmake/hip_backend.cmake's list, every gfx9xx CDNA
 			part being a CMake error). Provides the ROCm runtime the engine component
 			links against instead of bundling it.</flag>
+		<flag name="hy4">Add the extra HY4 engine program strata-hy4 of the same tree
+			(CMake STRATA_BUILD_HY4; the program is built for CUDA or HIP). It never changes
+			the geometry of the main engine. Note that from a release tarball the HY4 shape
+			engine itself cannot be finished: the tarball carries no geometries/hy4.hpp, the
+			feed packages of that family ship their own STRATA_GEOMETRY_FILE.</flag>
+		<flag name="inkling">Add the Inkling shape engines strata-inkling and strata-inkling2
+			(CMake STRATA_BUILD_INKLING and STRATA_BUILD_INKLING2). On by default, because
+			the upstream project defaults them on; '-inkling' is the only way to drop those
+			programs. Like hy4 this does not touch the geometry of the main engine.</flag>
+		<flag name="ling32">Add the extra LING-32 engine program strata-ling32
+			(CMake STRATA_BUILD_LING32). Upstream documents it for CUDA in Mode A, so
+			REQUIRED_USE keeps the flag on cuda, and its HIP path has never been compiled on
+			this box. Like hy4 this does not touch the geometry of the main engine.</flag>
+		<flag name="model-flashnext">Compile the engine's kernels for the Qwen3.8-Flash-Next
+			shape: CMake STRATA_GEOMETRY=flash_next, which is both the project's own default
+			and the + default here. Exactly one of model-flashnext/model-q4lite may be on
+			(REQUIRED_USE has them in an '??' group): an engine built for another shape
+			carries no Flash-Next kernels.</flag>
+		<flag name="model-q4lite">Compile the engine for the Qwen4-35B-A3B shape instead of
+			Flash-Next: CMake STRATA_GEOMETRY=q4_lite, which also pulls STRATA_Q4S and
+			STRATA_Q4_OPT. A geometry is compiled in, so switching is a rebuild that replaces
+			the same slot ('emerge -1' of the same version), not a runtime switch.</flag>
 		<flag name="old-cpu">Compile ggml-cpu (which computes the CPU expert rows) for
 			an older x86 floor, CMake STRATA_ISA_FLOOR=avx, instead of the native
 			-march build of this host. Mutually exclusive with the native build.</flag>
