@@ -23,6 +23,20 @@
 - Использование: `ebuild --force "$(pwd)/hookshot-9999.ebuild" manifest`, затем
   `ebuild … setup unpack prepare configure compile`; для live-ebuild нужен
   `src_unpack() { git-r3_src_unpack; default; }`, иначе `SRC_URI` (доп. дисты) не распаковывается.
+- Без прав root (2026-12-17, линия STRATA-UPDATE 0.2.32): ordinary-user'ом фазы падают на
+  `chown(…/distdir, gid=250)` (`prepare_build_dirs.py:521`), потому что юзер вне группы `portage`.
+  Обход штатными env, ничего в системе не меняется:
+  `DISTDIR=/tmp/opencode/distfiles PORTAGE_TMPDIR=/tmp/opencode/portage-tmp PORTAGE_USERNAME=sokol08
+  PORTAGE_GRPNAME=sokol08 ebuild --force "$(pwd)/…/<ebuild>" setup unpack prepare configure clean`.
+  Хэши Manifest от оверрайднутого DISTDIR не зависят (portage считает их по содержимому файла).
+- Подводный камень (2026-12-17): `USE=<глобально>` НЕ перебивает `/etc/portage/package.use` атома —
+  эбилд по абсолютному пути всё равно получает “effective USE” атома (портage докидывает оверлей в
+  PORTDIR_OVERLAY), поэтому снять `USE=desktop` через env нельзя; вместо этого — сухой
+  `patch -p1 --dry-run` по файлам, которые патчит desktop-ханк, плюс проверка, что патч реально
+  применился в `prepare`.
+- `check_required_use(REQUIRED_USE, <включённые флаги>, iuse_match, eapi='8')` для ${ROCM_REQUIRED_USE}
+  строится вручную из `eclass/rocm.eclass` по `ROCM_VERSION` установленного `dev-util/hip`
+  (подробности — в записи «Проверка REQUIRED_USE без записи в /etc/portage» ниже).
 
 ## portage-клон оверлея ≠ рабочая копия (2026-12-04)
 - Назначение: `emerge` читает `/var/db/repos/sokol08-overlay` (sync-type=git), а коммиты делаются
@@ -104,6 +118,23 @@
   правки — её читает человек по якорям `файл:строка`; нормализация игнорирует номера строк и
   контекст, поэтому «равные множества» ≠ «идентичные файлы патча».
 
+## cmp-инвентарь двух деревьев релизов (SAME/DIFF) + grep только по DIFF (2026-12-17, линия STRATA-UPDATE)
+- Назначение: при выводе нового эбилда из старого понять, какие якоря (файл:строка в комментариях
+  и ханках) переехали, а какие остались байт-в-байт, не читая два дерева целиком.
+- Использование: распаковать оба дерева в scratch; `for f in $(список целевых файлов): cmp -s A/$f B/$f &&
+  echo "SAME $f" || echo "DIFF $f"`; дальше `grep -n` интересующих якорей — ТОЛЬКО по DIFF-файлам.
+  Так же проверяется, что requirements/setup-файлы не менялись (⇒ RDEPEND не трогаем).
+- Границы: SAME/DIFF не говорит о семантике — номер строки всё равно перечитывается по DIFF;
+  список целей должен быть именно списком якорей эбилда, иначе пропустите новый файл.
+
+## python-скрипт пакетных правок текста с assert count==1 (2026-12-17, линия STRATA-UPDATE)
+- Назначение: безопасно перезакодить десятки номерных якорей в большом ebuild (1700+ строк) без
+  ручных search/replace и без риска «молча заменили не там».
+- Использование: список пар (старое→новое); для каждой `assert text.count(old)==1`; заменить;
+  в конце `bash -n <ebuild>`; вывод «заменено N/N» и дельты строк. Любое отклонение — падение ДО записи.
+- Границы: требует уникальности подстрок; не заменяет перечитывание дерева (скрипт лишь применяет
+  уже извлечённые факты).
+
 ## Проверка REQUIRED_USE без записи в /etc/portage (2026-12-11, линия STRATA-PATCHES)
 - Назначение: убедиться, что новая группа USE-флагов (взаимоисключающие профили моделей) не
   ломает существующий `emerge -pv` с текущим `/etc/portage/package.use` — когда `emerge` читает
@@ -145,3 +176,16 @@
 Доставку `/etc/environment` проверять без перелогина: `su - <user> -c 'env | grep ^STRATA_'`
 (сработает, если `pam_env.so` в `/etc/pam.d/system-login`).
 
+## Глоссарий терминов
+
+| term | def | v | touched | status | source |
+|---|---|--:|---|---|---|
+| STRATA_TAG_COMMIT | В наших ebuild-ах sci-misc/strata это sha ОБЪЕКТА аннотированной метки `refs/tags/v${PV}`, а не dereferenced-коммита (`refs/tags/v${PV}^{}`): 0.2.29 = `c9eea967…` при комите `3f72fa28…`, 0.2.32 = `cacff94d…` при комите `5b5df5c…`. Used for BUILD.json «source» and STRATA_COMMIT для desktop-стейджинга. | 1 | 2026-12-17 | active | ses_d82709529ffevMC46YSKmOyiNR |
+| ENGINE_PV | Версия движка из `project(strata VERSION …)` в `engine/CMakeLists.txt:13` (0.2.29 → 0.1.77, 0.2.32 → 0.1.81, пин 4f07a6b1 → 0.1.83); ebuild читает её динамически в `src_prepare`, из неё имя каталога компонента `0.<ENGINE_PV>-linux-x86_64-hip-rx7900`. | 1 | 2026-12-17 | active | ses_d82709529ffevMC46YSKmOyiNR |
+| tools-closure (closure-число tools) | Число py-модулей, которые `src_install` кладёт в `${libdir}/tools`: считается из `terminal/tools/packaging/package_terminal.py` (`INSTALLER_TOOLS|INSTALLER_SCRIPTS|setup_tool_imports|local_imports|TOOLS_SUBSET`), а не угадывается: 0.2.29 — 44 имени, 0.2.32 — 45 (+`chat.py`+`highlight.py` = 47 файлов). Ожидаемое число виднено в elog после merge. | 1 | 2026-12-17 | active | ses_d82709529ffevMC46YSKmOyiNR |
+| grep-guard wmma-патча | Условие применения wmma-bf16-патча в `src_prepare`: `use hip && grep -q "typedef __bf16 hb16 __attribute__((ext_vector_type(16)));" ${S}/engine/src/prefill/wmma_gemm.cu` — если upstream починит typedef, патч становится no-op, а не reject. | 1 | 2026-12-17 | active | ses_d82709529ffevMC46YSKmOyiNR |
+| strata-desktop-${MY_PV}-crates.tar.xz | Не DIST-строка `SRC_URI`, а опциональный файл DISTDIR: `src_unpack` вендорит краиты desktop'а из него (layout `cargo_home/gentoo`), иначе тянет 526 краитов по сети (ewarn в `unpack`). Сети требует ровно фаза `unpack`. | 1 | 2026-12-17 | active | ses_d7fa881adffeyMoEiwJxhCbVf2 |
+| ${ROCM_REQUIRED_USE} | Строится в `eclass/rocm.eclass` (`_rocm_set_globals`) как `|| ( amdgpu_targets_* )` по `ROCM_VERSION` установленного `dev-util/hip`; списки official/unofficial target'ов между репами различаются (у ::stuff 24, у ::gentoo 30, gfx1100 есть в обоих) — при проверке REQUIRED_USE подставляется вручную. | 1 | 2026-12-17 | active | ses_d7eb34738ffe2NLEBcC0PG3W0o |
+| PORTAGE_USERNAME / PORTAGE_GRPNAME | Штатные env portage (`portage/data.py`): имя пользователя/группы portage. Позволяют гонять `ebuild <phase>` обычным юзером без chown-провала (`prepare_build_dirs.py:521`). | 1 | 2026-12-17 | active | ses_d7eb34738ffe2NLEBcC0PG3W0o |
+| effective USE при `ebuild <путь>` | `ebuild` по абсолютному пути докидывает оверлей в PORTDIR_OVERLAY и берёт конфигурацию атома: `/etc/portage/package.use` сильнее глобального `USE` — переопределить USE env-переменной нельзя. | 1 | 2026-12-17 | active | ses_d7eb34738ffe2NLEBcC0PG3W0o |
+| BUILD_DIR / CMAKE_USE_DIR пакета strata | `cmake_src_prepare` ставит `CMAKE_USE_DIR=${S}/engine`, `BUILD_DIR=${S}/engine_build`; CMakeCache искать именно там, а не в `${S}_build`; второй CMake-пасс (картинковый ридер) — отдельный каталог. | 1 | 2026-12-17 | active | ses_d7eb34738ffe2NLEBcC0PG3W0o |
