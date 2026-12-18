@@ -928,14 +928,35 @@ src_unpack() {
 			ewarn "the comment above) if this build must be offline."
 			local fetch_home="${T}/cargo-fetch-home" vendored
 			mkdir -p "${fetch_home}" || die
-			(
+			# --locked first: for a release it proves the shipped Cargo.lock is the one
+			# being vendored. A LIVE pin may legitimately carry a lock cargo wants to
+			# rewrite, and then --locked is a refusal, not a proof: at pin 4f07a6b1
+			# upstream's blanket 0.2.32 -> 0.2.33 version bump also hit the third-party
+			# `time-macros` entry of app/desktop/src-tauri/Cargo.lock, leaving version
+			# 0.2.33 with the checksum of 0.2.32 (measured 2026-12-18: `cargo vendor
+			# --locked` exits 101 "cannot update the lock file ... because --locked was
+			# passed", and the same call without --locked resolves time-macros 0.2.32 and
+			# rewrites exactly that one line). So on refusal retry without --locked: cargo
+			# repairs the lock in ${S} and vendors the resolution it actually used, which
+			# is what the offline build afterwards needs. The release ebuilds keep the
+			# strict --locked call - their locks are checked per release.
+			if ! (
 				CARGO_HOME="${fetch_home}" CARGO_NET_OFFLINE=false \
 				"${CARGO:-cargo}" vendor --locked \
 					--manifest-path "${S}/app/desktop/src-tauri/Cargo.toml" \
 					"${ECARGO_VENDOR}" > "${T}/cargo-vendor.log" 2>&1
-			) || die "vendoring the tauri crates failed: no DISTDIR crate archive and cargo" \
-				"vendor of Cargo.lock did not succeed (USE=desktop needs the network: USE" \
-				"build-online). Log: ${T}/cargo-vendor.log"
+			); then
+				ewarn "cargo vendor --locked refused this pin's Cargo.lock (log: ${T}/cargo-vendor.log);"
+				ewarn "retrying without --locked - cargo rewrites the lock in \${S} and vendors that resolution"
+				(
+					CARGO_HOME="${fetch_home}" CARGO_NET_OFFLINE=false \
+					"${CARGO:-cargo}" vendor \
+						--manifest-path "${S}/app/desktop/src-tauri/Cargo.toml" \
+						"${ECARGO_VENDOR}" > "${T}/cargo-vendor-nolock.log" 2>&1
+				) || die "vendoring the tauri crates failed with AND without --locked:" \
+					"no DISTDIR crate archive either (USE=desktop needs the network: USE" \
+					"build-online). Logs: ${T}/cargo-vendor.log, ${T}/cargo-vendor-nolock.log"
+			fi
 			vendored=$(find "${ECARGO_VENDOR}" -mindepth 1 -maxdepth 1 -type d | wc -l)
 			[[ ${vendored} -gt 100 ]] \
 				|| die "cargo vendor wrote only ${vendored} crate folders into ${ECARGO_VENDOR}:" \

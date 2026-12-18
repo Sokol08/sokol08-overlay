@@ -178,6 +178,22 @@
 Доставку `/etc/environment` проверять без перелогина: `su - <user> -c 'env | grep ^STRATA_'`
 (сработает, если `pam_env.so` в `/etc/pam.d/system-login`).
 
+## cargo vendor --locked на live-пине: дрейф lock от сплошного бампа версии (2026-12-18, линия STRATA-CARGO)
+- Симптом: `emerge sci-misc/strata-9999` падает в `unpack` — «vendoring the tauri crates failed»;
+  в `temp/cargo-vendor.log`: `cannot update the lock file … because --locked was passed` (rc=101).
+  Сеть и `network-sandbox` ни при чём (проверено: `PORTAGE_RESTRICT` содержит `network-sandbox`
+  при `USE=build-online`, механика portage `doebuild.py:241-252`).
+- Диагностика без прав root (лог фазы принадлежит portage:portage 0700): повторить вызов у себя
+  на том же дереве — `CARGO_HOME=<scratch>/home CARGO_NET_OFFLINE=false cargo vendor --locked <dir>`
+  из `app/desktop/src-tauri`; затем в КОПИИ дерева прогнать без `--locked` и
+  `diff -u <shipped>/Cargo.lock <copy>/Cargo.lock` — дельта показывает точную порчу.
+- Найденное: сплошная замена версии апстримом задевает сторонние записи lock (time-macros
+  0.2.32 → 0.2.33 при checksum от 0.2.32). Cargo обязан переписать lock → `--locked` отказывает.
+- Использование: в live-эбилде `--locked` пробовать, при отказе повторять без него (cargo чинит
+  lock в ${S}); в релизных оставлять строгим. Проверка лечения — реальная фаза `unpack`
+  (rc=0, «vendored 525 crate sources»), а не только `bash -n`.
+- Границы: офлайн-путь через `strata-desktop-<PV>-crates.tar.xz` в DISTDIR битый lock НЕ лечит.
+
 ## Глоссарий терминов
 
 | term | def | v | touched | status | source |
