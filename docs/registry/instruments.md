@@ -257,6 +257,32 @@
 - Цикл обновления live: правка эбилда больше не нужна — `emerge -1 =sci-misc/strata-9999`.
   consequentially: у 9999 больше нет source-DISTFILE, у пакета 4 строки DIST вместо 5.
 
+## Сверка списка целей compile с build.ninja, а не с прошлым эбилдом (2026-12-24, STRATA-BUILD-FIX)
+- Симптом: `ninja: error: unknown target 'strata-load', did you mean 'strata-plan'?` в `src_compile`,
+  при этом ни один исходник ещё не компилировался (т.е. это не дефект кода, а расхождение списка целей).
+- Причина типа: апстрим переносит бинарники под `if(STRATA_BUILD_TESTS)` (у Strata - #6731:
+  `strata-load`/`-concurrent`/`-overlap` в `engine/cmake/strata_gpu_engine.cmake:31-40`, при этом
+  `strata-device` остаётся без гейта на `:23`). Эбилд с `STRATA_BUILD_TESTS=OFF` (USE=-test) не имеет
+  этих целей в графе.
+- Диагностика без компиляции: `grep -oE '^build (strata[-a-z0-9]*):' <BUILD_DIR>/build.ninja` +
+  `grep -aE '^STRATA_BUILD_TESTS' <BUILD_DIR>/CMakeCache.txt`. Граница: `ninja -C <dir> -n <цель>`
+  вне env фазы печатает «Re-running CMake…» и пересоздаёт build-файлы по кэшу - читать `build.ninja`
+  безопаснее.
+- Лечение: сокращать список целей в `src_compile` ДО того, что реально конфигурируется, и оборачивать
+  `dobin` соответствующе (`if use test`), иначе падение переезжает в `src_install` (dobin по
+  несуществующему файлу). Сверять не только `-DSTRATA_*` (это покрыто `check_dashd.py`), но и цели.
+
+## Как читать портянку упавшего merge (2026-12-24)
+- `/var/tmp/portage/<cat>/<pf>` создаётся `drwx------ portage`: сторонний пользователь не может ни
+  `ls`, ни открыть `temp/build.log`, даже если сам лог `-rwxrwxrwx` (POSIX требует `x` на каждом
+  каталоге пути). Проверка: `namei -l <путь>` - видно, на каком компоненте обрыв.
+- Каналы чтения: `chmod o+x /var/tmp/portage/<cat>/<pf>` (файлы в `temp/` обычно доступны) либо из-под
+  root `cat …/temp/build.log > /tmp/opencode/build.log && chmod 644 …`. `FEATURES=buildpkg`-логи
+  (`/var/log/portage/`) не спасают: там только старые записи и режим `0640 portage`.
+- Что смотреть в логе последовательно: `ninja: error:|CMake Error|error:` → блок `* ERROR … failed
+  (<фаза> phase)` → `Call stack:` → «Working directory» и `S:` (там же путь к `temp/environment`).
+
+
 ## Глоссарий терминов
 
 | term | def | v | touched | status | source |
@@ -279,3 +305,6 @@
 | AUTO_ARCHS (hipBLASLt table) | Список архитектур, для которых launcher сам включает упакованную hipBLASLt-таблицу: `terminal/strata_control/hipblaslt_tuning.py:37 = ("gfx1151","gfx1150","gfx1103")`. gfx1100 отсутствует ⇒ `STRATA_HIPBLASLT_TABLE=on` обязателен и в 0.2.40. | 1 | 2026-12-24 | active | ses_d5a24178bffeFTg5pJ3wG9A3Tc |
 | RDNA23-гейт (rdna23_opt.hpp) | Runtime-guard opt-in путей RDNA2/3: `engine/include/strata/core/rdna23_opt.hpp:85-91` требует gfx1100 + multiprocessors ∈ {42,84} + VRAM 18–22 GiB + имя с «7900 XT» БЕЗ «7900 XTX» ⇒ наши 7900 XTX 24 GiB отсекаются; в 0.2.40 добавлена карта Rx7900Gre (`:94-99`) — тоже не наша. | 1 | 2026-12-24 | active | ses_d5a24178bffeFTg5pJ3wG9A3Tc |
 | strata_tree_commit (sha live-дерева) | Хелпер в `strata-9999.ebuild`: `git -C ${S} rev-parse HEAD` ⇒ `${STRATA_TREE_COMMIT}`, кормит `BUILD.json "source"`, `package_engine --build-id` и Control `STRATA_COMMIT`/файл COMMIT. Нужен потому, что `EGIT_VERSION` живёт только внутри unpack-фазы (фазы — отдельные процессы), а snapshot-эпоха требует `STRATA_COMMIT`-переменной. | 1 | 2026-12-24 | active | ses_d599c0fe7ffesW4iq0ifAD34FL |
+| #6731-гейт (strata-load/-concurrent/-overlap) | Перевод этих трёх тест-программ в `if(STRATA_BUILD_TESTS)` (`engine/cmake/strata_gpu_engine.cmake:31-40` в 0.2.40 и на HEAD main; в v0.2.32 они были без гейта на :28,31,35). Следствие: эбилд с `STRATA_BUILD_TESTS=OFF` обязан просить у ninja только `strata strata-device strata-plan strata-gguf strata-dequant`. | 1 | 2026-12-24 | active | ses_e0d927e2cffe77kiKigYfCq42H |
+| ship-набор `/usr/bin` (USE=test) | Какие бинарники ставит пакет: без `USE=test` - `strata`, `strata-device`, `strata-plan`, `strata-gguf`, `strata-dequant`, `strata-desktop`; `strata-load`/`-concurrent`/`-overlap` - только при `USE=test` (там же и собираются). Прежние сборки (до #6731) ставили их всегда. | 1 | 2026-12-24 | active | ses_e0d927e2cffe77kiKigYfCq42H |
+| маркеры фаз ebuild (`.configured`/`.prepared`) | `ebuild --force <file> <фаза>` может пропустить фазу («It appears that 'configure' has already executed … skipping»): чтобы пере-запустить, удалить маркер `<PORTAGE_TMPDIR>/<cat>/<pf>/.configured` (соответственно `.prepared`, `.unpacked`) либо саму work-директорию. | 1 | 2026-12-24 | active | ses_e0d927e2cffe77kiKigYfCq42H |
