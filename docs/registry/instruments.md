@@ -62,6 +62,9 @@
     `ldd … | grep 'not found'` (пусто); `--help` ридеры не знают (exit 2).
 
 ## live-ebuild без git-r3: snapshot-пин (2026-12-06)
+- **Снят с применения 2026-12-24** (коммит 69a0eec): `sci-misc/strata/9999` переведён на `git-r3`
+  по HEAD `main` по требованию владельца («9999 не должен смотреть на конкретную версию»). Ниже —
+  как работал snapshot-путь и где он всё ещё уместен (нужна воспроизводимость без клона истории).
 - Назначение: `9999` для репозитория, tree которого ~50 МБ в архиве: полный клон истории при
   каждой сборке не нужен, а воспроизводимость нужна.
 - Использование: `STRATA_LIVE_PIN=<sha>` + `SRC_URI="${REPO}/archive/${PIN}.tar.gz -> ${P}.tar.gz"`
@@ -232,12 +235,34 @@
   `.unpacked`, чтобы доработать `prepare`/`configure` — способ получить доказательства, НЕ лечение
   (лечение — в эбилде).
 
+## live-ebuild на git-r3: идентичность сборки, сеть, патчи (2026-12-24, линия STRATA-LIVE)
+- Механика: `inherit git-r3` + `EGIT_REPO_URI="${REPO}.git"` + `EGIT_BRANCH="main"` (проверять
+  `git ls-remote --symref`, а не помнить имя ветки) + `EGIT_SUBMODULES=()` (когда `.gitmodules` нет).
+  SRC_URI источника не содержит, явный `S=` не нужен (чекаут в `${WORKDIR}/${P}` = дефолтный S).
+- Идентичность сборки: `strata_tree_commit() { git -C "${S}" rev-parse HEAD; }` → `BUILD.json
+  "source"`, `--build-id`, Control `STRATA_COMMIT`. **`EGIT_VERSION` для этого непригоден**: он
+  экспортируется только внутри unpack-фазы, а фазы — отдельные процессы bash; хелпер спрашивается
+  по разу на фазу.
+- `BDEPEND`: plain-строка eclass'а (`>=dev-vcs/git-1.8.2.1[curl]`) затирается нашим `BDEPEND=`,
+  поэтому git перечисляется явно; **комментарий внутри `BDEPEND="…"` ломает парсинг метаданных**
+  (`BDEPEND: Invalid atom (#)`, `ebuild manifest` rc=1) — комментарии к таким присваиваниям ставятся
+  над ними.
+- Сеть: `git-r3` сам добавляет `live` в `PROPERTIES`, и portage (`doebuild.py:241-252`) разрешает
+  сеть в `unpack` по этому свойству ⇒ клон работает и без `USE=build-online` (для desktop-вендоринга
+  сеть в `unpack` нужна всегда).Руки в `PROPERTIES` не нужны.
+- Патчи live-дерева: `PATCH_PV` остаётся ссылкой на релиную пару, но применимость проверять
+  `patch -p1 -d <клон HEAD main> --dry-run -F0` и grep по `succeeded at|with fuzz|offset`; при
+  разъезде якорей — `PATCH_PV="${PV}"` + `files/strata-9999-*.patch` (механика обсуждена в эбилде).
+  На 2026-12-24 пара `0.2.40` легла на `b931c306…` без fuzz/offset.
+- Цикл обновления live: правка эбилда больше не нужна — `emerge -1 =sci-misc/strata-9999`.
+  consequentially: у 9999 больше нет source-DISTFILE, у пакета 4 строки DIST вместо 5.
+
 ## Глоссарий терминов
 
 | term | def | v | touched | status | source |
 |---|---|--:|---|---|---|
 | STRATA_TAG_COMMIT | В наших ebuild-ах sci-misc/strata это sha ОБЪЕКТА аннотированной метки `refs/tags/v${PV}`, а не dereferenced-коммита (`refs/tags/v${PV}^{}`): 0.2.29 = `c9eea967…` при комите `3f72fa28…`, 0.2.32 = `cacff94d…` при комите `5b5df5c…`. Used for BUILD.json «source» and STRATA_COMMIT для desktop-стейджинга.  0.2.40 = `c4420c0d…` при комите `715c2c3b…`; для live-пина берётся Dereferenced-коммит (`715c2c3b…`), а не sha метки | 2 | 2026-12-24 | active | ses_d5a0aa255ffe2auPYBMbwHXZ6x |
-| ENGINE_PV | Версия движка из `project(strata VERSION …)` в `engine/CMakeLists.txt:13` (0.2.29 → 0.1.77, 0.2.32 → 0.1.81, пин 4f07a6b1 → 0.1.83); ebuild читает её динамически в `src_prepare`, из неё имя каталога компонента `0.<ENGINE_PV>-linux-x86_64-hip-rx7900`.  0.2.40 и пин 715c2c3b → **0.1.92**; релизный badge карточки v0.2.40 говорит 0.1.91 — расхождение, в эбилде/доках держим CMake-версию | 2 | 2026-12-24 | active | ses_d5a0aa255ffe2auPYBMbwHXZ6x |
+| ENGINE_PV | Версия движка из `project(strata VERSION …)` в `engine/CMakeLists.txt:13` (0.2.29 → 0.1.77, 0.2.32 → 0.1.81, пин 4f07a6b1 → 0.1.83); ebuild читает её динамически в `src_prepare`, из неё имя каталога компонента `0.<ENGINE_PV>-linux-x86_64-hip-rx7900`.  0.2.40 → **0.1.92** (бейдж карточки релиза говорит 0.1.91 — расхождение, в эбилде/доках держим CMake-версию); **с 69a0eec live-эбилд не имеет пина**, ENGINE_PV live = версия HEAD `main` на момент merge (проверено 24.12: `b931c30634583e5d…` → **0.1.93**, т.е. live новее релиза) | 2 | 2026-12-24 | active | ses_d5a0aa255ffe2auPYBMbwHXZ6x |
 | tools-closure (closure-число tools) | ДВА разных знаменателя — не путать: (а) union-набор, который стейджит НАШ `src_install` (`INSTALLER_TOOLS|INSTALLER_SCRIPTS|setup_tool_imports|local_imports|TOOLS_SUBSET` из `tools/packaging/package_terminal.py`, имена резолвятся в `terminal/tools/<name>.py`, плюс `chat.py`+`highlight.py` по имени): v0.2.29 — 46 имён (48 `.py`), v0.2.32 и пин 4f07a6b1 — 47 имён (49 `.py`), merge пина 7db5058 поставил 47 `.py`; (б) подмножество, которое апстримовый `package_terminal.py` кладёт в СВОЙ архив: 43 (0.2.29) → 44 (0.2.32). Дельта релиза в обоих случаях +1 модуль (`qwen4_mtp_strata_rt`). Проверка после merge: `equery f sci-misc/strata | grep -c '^/usr/lib64/strata/tools/.*[.]py$'` сверять с closure СВОЕГО дерева (скрипт из эбилда), а не с памятными числами.  наш union на 0.2.40 = 48 имён (50 `.py`), `+nemochonk_tokenizer`, `INSTALLER_TOOLS` 11→12; на установленном пине 4f07a6b1 факт = 47 `.py` | 4 | 2026-12-24 | active | ses_d5a0aa255ffe2auPYBMbwHXZ6x |
 | grep-guard wmma-патча | Условие применения wmma-bf16-патча в `src_prepare`: `use hip && grep -q "typedef __bf16 hb16 __attribute__((ext_vector_type(16)));" ${S}/engine/src/prefill/wmma_gemm.cu` — если upstream починит typedef, патч становится no-op, а не reject.  на 0.2.40 guard подтверждён: в ship-версии из тарбола `typedef __bf16 hb16` сидит на `wmma_gemm.cu:508`, после `prepare` там `typedef short hb16` | 2 | 2026-12-24 | active | ses_d5a0aa255ffe2auPYBMbwHXZ6x |
 | strata-desktop-${MY_PV}-crates.tar.xz | Не DIST-строка `SRC_URI`, а опциональный файл DISTDIR: `src_unpack` вендорит краиты desktop'а из него (layout `cargo_home/gentoo`), иначе тянет 526 краитов по сети (ewarn в `unpack`). Сети требует ровно фаза `unpack`.  ВАЖНО: просто положить архив в DISTDIR мало — внутри фазы DISTDIR зеркалит только `SRC_URI`, нужна строка в `SRC_URI`; и сам архив не лечит битый `Cargo.lock` | 2 | 2026-12-24 | active | ses_d5a0aa255ffe2auPYBMbwHXZ6x |
@@ -253,3 +278,4 @@
 | STRATA_QWEN4_ON_MAIN (removed) | Переключатель маршрута `.strata`-тиров на главный движок; СНЯТ апстримом в 0.2.34 (`terminal/strata_control/qwen4_family.py:65-67` — «retired, no code reads it»), `QWEN4_HIP_MAIN_CLASSES` (`:224-228`) содержит gfx1100 ⇒ вывод «Qwen4 не стартует, надо ставить shape-компонент q4_lite» к 0.2.40 не применять. | 1 | 2026-12-24 | active | ses_d5a24178bffeFTg5pJ3wG9A3Tc |
 | AUTO_ARCHS (hipBLASLt table) | Список архитектур, для которых launcher сам включает упакованную hipBLASLt-таблицу: `terminal/strata_control/hipblaslt_tuning.py:37 = ("gfx1151","gfx1150","gfx1103")`. gfx1100 отсутствует ⇒ `STRATA_HIPBLASLT_TABLE=on` обязателен и в 0.2.40. | 1 | 2026-12-24 | active | ses_d5a24178bffeFTg5pJ3wG9A3Tc |
 | RDNA23-гейт (rdna23_opt.hpp) | Runtime-guard opt-in путей RDNA2/3: `engine/include/strata/core/rdna23_opt.hpp:85-91` требует gfx1100 + multiprocessors ∈ {42,84} + VRAM 18–22 GiB + имя с «7900 XT» БЕЗ «7900 XTX» ⇒ наши 7900 XTX 24 GiB отсекаются; в 0.2.40 добавлена карта Rx7900Gre (`:94-99`) — тоже не наша. | 1 | 2026-12-24 | active | ses_d5a24178bffeFTg5pJ3wG9A3Tc |
+| strata_tree_commit (sha live-дерева) | Хелпер в `strata-9999.ebuild`: `git -C ${S} rev-parse HEAD` ⇒ `${STRATA_TREE_COMMIT}`, кормит `BUILD.json "source"`, `package_engine --build-id` и Control `STRATA_COMMIT`/файл COMMIT. Нужен потому, что `EGIT_VERSION` живёт только внутри unpack-фазы (фазы — отдельные процессы), а snapshot-эпоха требует `STRATA_COMMIT`-переменной. | 1 | 2026-12-24 | active | ses_d599c0fe7ffesW4iq0ifAD34FL |
