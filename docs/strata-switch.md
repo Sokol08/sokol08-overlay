@@ -27,7 +27,8 @@ Runbook для одной машины: **RX 7900 XTX (gfx1100, 24 ГБ), ROCm 1
 
 Содержание: 1. диагноз · 2. доставка ebuild в portage · 3. `/etc/portage` · 4. конкуренция с
 `::pf4public` · 5. проверка vision · 6. замер скорости до/после · 7. откат · 8. известные
-непроверенные вещи · 9. источники · 10. ревизия под `0.2.40` + live на `git-r3` (**10.12**), 2026-12-24.
+непроверенные вещи · 9. источники · 10. ревизия под `0.2.40` + live на `git-r3` (**10.12**) +
+неудачный merge 0.2.40 и гейт тест-программ (#6731) (**10.13**), 2026-12-24.
 
 ---
 
@@ -739,7 +740,7 @@ emerge -av sci-misc/strata         # equery/portageq покажут pf4public 99
 
 ---
 
-## 10. Ревизия под `0.2.40` (2026-12-24); live на `git-r3` — в 10.12
+## 10. Ревизия под `0.2.40` (2026-12-24); live на `git-r3` — в 10.12, падение merge — в 10.13
 
 Позиция D линии STRATA-UPDATE-2. Правки этого файла + `docs/strata-engines-readiness.md`; пакет,
 `/etc`, git-индекс не трогались, `emerge`/фазы/сборка не запускались.
@@ -956,6 +957,7 @@ emerge -av sci-misc/strata         # equery/portageq покажут pf4public 99
 | 10 | **`=sci-misc/strata-0.2.40` при `USE=desktop` падал на `unpack`** (замер позиции C): distfile v0.2.40 несёт битый `Cargo.lock` (`time-macros 0.2.33` с чексуммой 0.2.32 — `app/desktop/src-tauri/Cargo.lock:4264-4267`), `cargo vendor --locked` = rc=101. В рабочем дереве эбилд уже лечится также, как `9999`: попытка `--locked`, при отказе ewarn + повтор без него (`strata-0.2.40.ebuild:926-942`, порог «вендорилось >100 каталогов» `:943-946`; у `9999` после `69a0eec` якоря сдвинулись: `--locked` `:1041`, ewarn `:1045-1046`, повтор `:1047-1054`, порог `>100` `:1056-1059`, `einfo` `:1060` (прежде `:954-970`). Тот же битый lock жив и на HEAD `main`: на live-клоне `cargo vendor --locked` отказал, повтор без `--locked` вендорил **525** каталогов — след в `…/ses_d599c0fe7ffesW4iq0ifAD34FL/scratch/phases.log:140-142`). Офлайн-путь требует строки в `SRC_URI`: фаза видит только зеркало `${T}/../distdir`, собираемое из `SRC_URI`, поэтому архив `strata-desktop-0.2.40-crates.tar.xz`, просто положенный в `DISTDIR`, фаза не находит | владелец | `ebuild merge`, затем `qlist sci-misc/strata \| grep components/engine` |
 | 11 | **Счётчик `tools/*.py` после merge** (ожидание для 0.2.40 — 50: 48 closure-имён + `chat.py` + `highlight.py`; у установленной сейчас сборки от прежнего пина `4f07a6b1` — 47) | владелец | `equery f sci-misc/strata \| grep -c '^/usr/lib64/strata/tools/.*[.]py$'` |
 | 12 | **[live-ebuild] live-`9999` после `69a0eec`: compile/merge не проверялись.** Прогнаны rc=0 только `manifest` и `clean`/`setup`/`unpack`/`prepare`/`configure` на клоне HEAD `main`; `src_compile`/`src_install` не запускались ⇒ стейджинг `BUILD.json`/`--build-id`/`COMMIT`, RUNPATH-гард, `SYSTEM-LIBS.txt`, счётчик `tools/*.py`, `vision_archs` не доказаны; live-путь при `USE=-desktop`/без `build-online` не прогонялся | владелец | `emerge -1 =sci-misc/strata-9999::sokol08-overlay` (сеть нужна всегда: `git-r3` даёт свойство `live`) |
+| 13 | **merge `0.2.40` падал в `src_compile` на `unknown target 'strata-load'`** — список целей эбилда против апстрим-гейта тест-программ (#6731). Залечено в `c7c5114`, но **повторный merge после фикса не выполнялся**; состав `/usr/bin` после merge меняется (тройки `strata-load`/`-concurrent`/`-overlap` без `USE=test` больше нет). Разбор, якоря и статус — **10.13** | владелец | `emerge -1 =sci-misc/strata-0.2.40::sokol08-overlay` при профиле владельца (`test` выключен), затем `equery f sci-misc/strata \| grep '^/usr/bin/strata'` — без этой тройки |
 
 ### 10.10 Сверка раздела 5.1.4 (`/etc/environment`) по дереву 0.2.40
 
@@ -1029,3 +1031,72 @@ raw-замер HEAD: `curl https://raw.githubusercontent.com/Niko1221/Strata/mai
 `git -C ${S} rev-parse HEAD` совпал с `ls-remote`, патчи применились в `prepare`, в `CMakeCache.txt`
 `CMAKE_HIP_ARCHITECTURES:UNINITIALIZED=gfx1100`, `STRATA_ENABLE_HIP:BOOL=yes`,
 `STRATA_ENABLE_CUDA:BOOL=no`, configure — «Generating done» (`phases.log:202`, `:246`).
+
+### 10.13 Неудачный merge 0.2.40: список целей compile против гейта тест-программ (#6731)
+
+Позиция G линии STRATA-BUILD-FIX, 2026-12-24. Правка — только этот док и
+`docs/strata-engines-readiness.md`: пакет, `/etc`, git-индекс не трогались, `emerge`/фазы/компиляция
+не запускались. Источники якорей называются в каждом пункте: лог падения, рабочие эбилды **после**
+`c7c5114`, дерево тега `v0.2.40` (переразобрано приёмом `tar -xzOf <архив> <путь>` из архива релиза —
+приём описан в `docs/registry/instruments.md`) и raw-`engine/cmake/strata_gpu_engine.cmake` тега
+`v0.2.32` и HEAD `main` (curl, 2026-12-24).
+
+Ниже `build.log:NNNN` - это снимок **той самой** неудавшейся попытки 2026-12-24: portage
+перезаписывает `temp/build.log` на каждом прогоне, поэтому после повторного merge эти номера
+строк перечитывать заново (или заранее сохранить копию: `cp /var/tmp/portage/sci-misc/strata-0.2.40/temp/build.log ~/strata-0.2.40-failed-build.log`).
+
+- **Симптом (наблюдение, а не вывод).** Merge 2026-12-24 при профиле владельца (`build.log:4` — `USE`
+  с `build-online desktop … hip … tui`, `test` **нет**; RX 7900 XTX/gfx1100, ROCm 10.2, `amdclang` из
+  `rocm-llvm`) упал в `src_compile` **до первой компиляции HIP-исходника**: `build.log:1383` —
+  `ninja -v -l0 -j14 strata-plan strata-gguf strata-dequant strata strata-device strata-load strata-concurrent strata-overlap`;
+  первым и единственным шагом успел `VerifyGlobs.cmake` (`:1384`), затем
+  `ninja: error: unknown target 'strata-load', did you mean 'strata-plan'?` (`:1385`) и
+  `… failed (compile phase)` (`:1387`). Cargo/npm-проходы desktop-паса перед этим отработали,
+  `configure` прошёл нормально — падал именно запрос целей.
+- **Причина — наш список целей, а не код пакета и не wmma-патч.** Upstream #6731 перевёл
+  `strata-load`, `strata-concurrent` и `strata-overlap` под `if(STRATA_BUILD_TESTS)`. В дереве `0.2.40`
+  (`engine/cmake/strata_gpu_engine.cmake`): гейт открывается на `:31`, внутри него
+  `add_executable(strata-load src/core/load_main.cpp)` `:32`, `strata-concurrent` `:35`,
+  `strata-overlap` `:39`; `strata-device` остался **вне гейта** — `:23` (он в списке целей жив именно
+  поэтому). Обоснование апстрима — комментарий `:26-28`: «#6731: these are test programs… and the
+  release builds and the CI compile steps (the cuda-compile and hip-compile presets) say OFF». Наш
+  эбилд при `USE=-test` конфигурирует `-DSTRATA_BUILD_TESTS=no` (`build.log:94` — команда `cmake`
+  engine-паса; эхо `-- strata tests: OFF (STRATA_BUILD_TESTS=OFF)` — `:125`), поэтому этих трёх целей
+  в build-графе нет, а прежняя строка `src_compile` их требовала.
+- **Почему раньше собиралось, и почему `9999` упал бы так же.** В теге `v0.2.32` те же три объявления
+  вынесены **без гейта**: `strata-load` `:28`, `strata-concurrent` `:31`, `strata-overlap` `:35`
+  (`strata-device` и там `:23`) — эбилд `0.2.32` их честно собирал. На HEAD `main` (raw, 2026-12-24)
+  картина как в `0.2.40`: комментарий `:26`, `if(STRATA_BUILD_TESTS)` `:31`, `add_executable` `:32`,
+  `:35`, `:39` ⇒ live-эбилд на нынешнем HEAD падает идентично (в комментарии `9999` это записано —
+  `strata-9999.ebuild:1155-1166`).
+- **Как доказать без компиляции.** В `build.ninja` корректно сконфигурированного дерева
+  (`${WORKDIR}/Strata-0.2.40/engine_build/build.ninja`, `STRATA_BUILD_TESTS:BOOL=no`) объявлены
+  `strata`, `strata-dequant`, `strata-device`, `strata-gguf`, `strata-plan` (плюс `strata-inkling`,
+  `strata-q36`, `strata-q36ref`, `strata-topo`) — и **ни одной** из тройки. Приём:
+  `grep -oE '^build (strata[-a-z0-9]*):' build.ninja`. Граница честности: этот `build.ninja`
+  позицией G **не перечитывался** — `${PF}` закрыт от стороннего читателя (`drwx------ portage`;
+  на момент чтения o+x на `${PF}` был проставлен, `temp/build.log` читался, а `work/` — нет), так что
+  список целей здесь — ранее зафиксированный замер (сообщение коммита `c7c5114`), а не новое наблюдение.
+  Побочная ловушка того же приёма: `ninja -C <dir> -n <цель>` вне env фазы план не только показывает —
+  он молча делает «Re-running CMake…» и пересобирает кэш тем, что осталось в кэже; читать
+  `build.ninja` безопаснее.
+- **Лечение — коммит `c7c5114`** (трогает ровно два эбилда; дерево апстрима не тронуто).
+  `sci-misc/strata/strata-0.2.40.ebuild`: в `USE=-test` ветке `src_compile` hip-сборка просит
+  `targets+=( strata strata-device )` (`:1064`; обоснование с явной ссылкой на
+  `engine/cmake/strata_gpu_engine.cmake:23` и на цитату гейта — комментарий `:1045-1063`), а `dobin`
+  этой тройки в `src_install` обёрнут в `if use test; then` (`:1093`, сами `dobin` — `:1098-1100`).
+  Ветка `USE=test` (`:1034`) по-прежнему зовёт полный `cmake_src_compile` с `STRATA_BUILD_TESTS=ON`:
+  там тройка и строится, и ставится. То же в `sci-misc/strata/strata-9999.ebuild`:
+  `targets+=( strata strata-device )` (`:1167`), guard `dobin` — `:1196`, `dobin` тройки — `:1201-1203`.
+- **Следствие для `/usr/bin` — раньше доки обещали иначе.** Пакет без `USE=test` больше **не** ставит
+  `/usr/bin/strata-load`, `/usr/bin/strata-concurrent`, `/usr/bin/strata-overlap`. Наблюдение **до**
+  фикса (чтение 2026-12-24, на диске ещё сборка прежнего пина):
+  `equery f sci-misc/strata | grep '^/usr/bin/strata'` перечисляет `strata`, `strata-concurrent`,
+  `strata-dequant`, `strata-desktop`, `strata-device`, `strata-gguf`, `strata-load`, `strata-overlap`,
+  `strata-plan` — прежняя сборка тройку ставила. Значит чек-лист «после merge» ожидает `/usr/bin`
+  **без** этой тройки (при `USE=test` — с ней): см. строку 13 таблицы 10.9 и (д.5)/(д.9) в
+  `docs/strata-engines-readiness.md`.
+- **Статус.** Причина и лечение известны, фикс закоммичен (`c7c5114`), но на момент написания
+  подраздела **повторный merge/compile на этой карте не выполнялся**: фикс сборкой не подтверждён и
+  за проверенный выдаваться не должен. Подтверждение — за владельцем (повтор `emerge` при своём
+  профиле + команда сверки состава `/usr/bin` из строки 13 таблицы 10.9).
