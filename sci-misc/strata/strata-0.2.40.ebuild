@@ -1042,10 +1042,26 @@ src_compile() {
 		if use cuda; then
 			targets+=( strata )
 		elif use hip; then
-			# the engine plus its GPU diagnostics (engine/cmake/strata_gpu_engine.cmake:
-			# 23,28,31,35); strata-q36/strata-q36ref and the CUDA-shaped extras are
-			# not installed and so are not device-compiled for nothing.
-			targets+=( strata strata-device strata-load strata-concurrent strata-overlap )
+			# The engine plus the GPU diagnostic a release configure still defines:
+			# strata-device (engine/cmake/strata_gpu_engine.cmake:23).
+			# strata-load / strata-concurrent / strata-overlap are deliberately NOT
+			# requested here. Upstream #6731 moved them under if(STRATA_BUILD_TESTS)
+			# (strata_gpu_engine.cmake:31-40 in this tree), and the comment above that
+			# gate spells out why: they are test programs, and "the release builds and
+			# the CI compile steps (the cuda-compile and hip-compile presets) say OFF".
+			# This ebuild configures STRATA_BUILD_TESTS=OFF unless USE=test, so asking
+			# ninja for those three targets kills the merge in src_compile:
+			#   ninja: error: unknown target 'strata-load', did you mean 'strata-plan'?
+			# (measured on this box on 2026-12-24, USE="build-online desktop hip tui",
+			# /var/tmp/portage/sci-misc/strata-0.2.40/temp/build.log). v0.2.32 defined
+			# all three UNGATED (same file, :28,31,35), which is why the 0.2.32 ebuild
+			# named them and built fine - the drift is upstream's, not a code defect:
+			# no HIP source had been compiled yet when ninja refused the target list.
+			# They are still built in the USE=test pass (cmake_src_compile with no
+			# target list, STRATA_BUILD_TESTS=ON), and src_install installs them there.
+			# strata-q36/strata-q36ref and the CUDA-shaped extras are not installed,
+			# so they are not device-compiled for nothing either.
+			targets+=( strata strata-device )
 		fi
 		cmake_src_compile "${targets[@]}"
 	fi
@@ -1074,9 +1090,15 @@ src_install() {
 	if use cuda || use hip; then
 		if use hip; then
 			dobin "${BUILD_DIR}"/strata-device
-			dobin "${BUILD_DIR}"/strata-load
-			dobin "${BUILD_DIR}"/strata-concurrent
-			dobin "${BUILD_DIR}"/strata-overlap
+			if use test; then
+				# only a STRATA_BUILD_TESTS=ON configure defines these three (upstream
+				# #6731), i.e. only the USE=test pass of src_compile builds them; in a
+				# release configure ${BUILD_DIR}/strata-load simply does not exist and
+				# dobin would die here instead of in src_compile.
+				dobin "${BUILD_DIR}"/strata-load
+				dobin "${BUILD_DIR}"/strata-concurrent
+				dobin "${BUILD_DIR}"/strata-overlap
+			fi
 			strata_engine_component hip
 		else
 			strata_engine_component cuda

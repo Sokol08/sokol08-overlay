@@ -1150,10 +1150,21 @@ src_compile() {
 		if use cuda; then
 			targets+=( strata )
 		elif use hip; then
-			# the engine plus its GPU diagnostics (engine/cmake/strata_gpu_engine.cmake:
-			# 23,28,31,35,554); strata-q36/strata-q36ref and the CUDA-shaped extras are
-			# not installed and so are not device-compiled for nothing.
-			targets+=( strata strata-device strata-load strata-concurrent strata-overlap )
+			# The engine plus the GPU diagnostic a release configure still defines:
+			# strata-device (engine/cmake/strata_gpu_engine.cmake:23 on HEAD main).
+			# strata-load / strata-concurrent / strata-overlap are deliberately NOT
+			# requested: upstream #6731 gated them under if(STRATA_BUILD_TESTS)
+			# (:31-40 on HEAD main, same in the v0.2.40 tree), while v0.2.32 still had
+			# them ungated (:28,31,35 - which is why older ebuilds named them safely).
+			# With STRATA_BUILD_TESTS=OFF (every USE=-test build) ninja refuses the list
+			# and the merge dies before a single HIP source is compiled:
+			#   ninja: error: unknown target 'strata-load', did you mean 'strata-plan'?
+			# (measured on this box 2026-12-24 against strata-0.2.40; HEAD main carries
+			# the identical gate, so 9999 would fail the same way). The USE=test pass
+			# still builds them, and src_install installs them there.
+			# strata-q36/strata-q36ref and the CUDA-shaped extras are not installed,
+			# so they are not device-compiled for nothing either.
+			targets+=( strata strata-device )
 		fi
 		cmake_src_compile "${targets[@]}"
 	fi
@@ -1182,9 +1193,15 @@ src_install() {
 	if use cuda || use hip; then
 		if use hip; then
 			dobin "${BUILD_DIR}"/strata-device
-			dobin "${BUILD_DIR}"/strata-load
-			dobin "${BUILD_DIR}"/strata-concurrent
-			dobin "${BUILD_DIR}"/strata-overlap
+			if use test; then
+				# only a STRATA_BUILD_TESTS=ON configure defines these three (upstream
+				# #6731), i.e. only the USE=test pass of src_compile builds them; in a
+				# release configure ${BUILD_DIR}/strata-load simply does not exist and
+				# dobin would die here instead of in src_compile.
+				dobin "${BUILD_DIR}"/strata-load
+				dobin "${BUILD_DIR}"/strata-concurrent
+				dobin "${BUILD_DIR}"/strata-overlap
+			fi
 			strata_engine_component hip
 		else
 			strata_engine_component cuda
