@@ -4,14 +4,31 @@ Read-only дизайн-нота. Дата: 2026-12-11. Изменение фай
 оверлея и git не трогались; ничего не компилировалось, `emerge/ebuild/cargo/npm` не
 запускались).
 
-Снапшоты, по которым сделаны все утверждения (якоря `файл:строка` — относительные пути
+> **Дополнение от 2026-12-24 (STRATA-UPDATE-2, позиция D).** Разделы 0–(г) и «Что изменилось
+> 0.2.28 → 0.2.29 → HEAD» — снимок 2026-12-11 по снапшотам `0.2.29` и HEAD `7db50583…`
+> (`ENGINE_PV` 0.1.77/0.1.78); они не переписываются. Актуальный статус пакета и движка —
+> **раздел (д)**; там же список «не проверено/не доказано» и разбор cargo/vendor на 0.2.40 и новом
+> пине. В этом дополнении изменён один файл — этот док; пакет, `/etc`, git-индекс не трогались,
+> `emerge`/`ebuild`/`cargo` не запускались.
+
+Снапшоты, по которым сделаны утверждения разделов 0–(г) (якоря `файл:строка` — относительные пути
 от корня снапшота):
 
 - `HEAD` = `/tmp/opencode/qwen4/Strata-7db50583baa0cb355bcb156cd51651260c771546/`
-  (pin `9999`, ENGINE_PV 0.1.78)
+  (pin `9999` **на 2026-12-11**, ENGINE_PV 0.1.78)
 - `REL` = `/tmp/opencode/qwen4/Strata-0.2.29/` (тег v0.2.29 = `c9eea967…`, ENGINE_PV 0.1.77)
 - фид: `/tmp/opencode/feed.json`
 - оверлей (только чтение): `/home/sokol08/IdeaProjects/sokol08-overlay/sci-misc/strata/strata-0.2.29.ebuild`
+
+Снапшоты дополнения от 2026-12-24 (раздел (д); durable, новые не распаковывались):
+
+- `T40` = `.opencode/taskflow/ses_d5eb88f78ffeJRgJs5pe8zV57A/scratch/wave2/trees/Strata-0.2.40/`
+  (тег v0.2.40 = `c4420c0d…`, за меткой коммит `715c2c3b…`, ENGINE_PV **0.1.92**)
+- `PIN` = `.opencode/taskflow/ses_d7d4b3cf8ffe1FeUw5eb63OS4R/scratch/trees/Strata-4f07a6b1/`
+  (прежний live-пин, ENGINE_PV 0.1.83) и `…/scratch/trees/Strata-0.2.32/` (ENGINE_PV 0.1.81)
+- эбилды оверлея (рабочее дерево, незакоммиченные правки позиции B):
+  `sci-misc/strata/strata-0.2.40.ebuild`, `sci-misc/strata/strata-9999.ebuild`,
+  `sci-misc/strata/files/strata-0.2.40-{disable-updater,wmma-bf16}.patch`
 
 ---
 
@@ -76,8 +93,8 @@ Read-only дизайн-нота. Дата: 2026-12-11. Изменение фай
 | ↳ `inkling2` | Inkling-2-Mini `.strata v1.1` looped-MoE, отдельный бинарь (CMake-компонент `inkling2`) | **да**, `option(STRATA_BUILD_INKLING2 … OFF)` (`HEAD/engine/CMakeLists.txt:1112-1117`) | USE=`inkling` → `-DSTRATA_BUILD_INKLING2=ON` | +сборка |
 | ↳ `ling32` | inclusionAI Ling-3.2-Air `.strata v1.1` (CUDA, Mode A) | **да** в дереве движка при `-DSTRATA_BUILD_LING32=ON`, либо отдельным проектом `cmake -S engine/src/ling32` (`HEAD/engine/CMakeLists.txt:1032-1038`); под HIP в фиде есть 2 пакета | USE=`ling32`; HIP-путь требует проверки (`LING32_CUDA=ON` в документации опции) | +сборка; HIP-статус не проверялся |
 | `dsv41` (5 пакетов) | ** retired ** движок DeepSeek-V4.1-Flash (Strata ≤ 0.2.13) | не собирается нашим ebuild и не должен: модели этого семейства «отказываются до старта» (`HEAD/terminal/strata_control/retired.py:4-6`), `ENGINE_NAMES=("strata-dsv41","strata-dsv41.exe")` (:20) | **ничего**: в фиде член переносится замороженным (`tools/packaging/feed_tool.py:290-310`) | 0 |
-| `control` | python-терминал/менеджер (`strata`), 0.1.78 | **да** (это и есть `${libdir}` python-часть ebuild) | уже делает; компонент-каталог `control/<ver>` | — |
-| `drafters` (2 пакета) | упакованные веса драфтера DFlash2 (`…q4_0-bf16sel.pack` — sycl; `…q4_0-selq4.pack` — cuda/hip/metal) | **нет** (не cmake): это данные из HF-пина `incoai/Qwen3.8-Flash-Next-DFlash2@a22a1744e8…` (`HEAD/terminal/strata_control/drafting.py:238-241 REPO/REVISION/LICENSE`), pack делает `terminal/tools/dflash2_pack.py --q4_0` (:236附近 docstring) | данные не в tarball → остаётся фид/ручная загрузка в `~/Документы/Strata/dflash2/` (у пользователя уже лежит) | скачивание ~0.5 ГиБ (pack 522 458 112 Б, `drafting.py:236-240`), не сборка |
+| `control` | python-терминал/менеджер (`strata`), 0.1.78 **[0.2.40]**: активный Control на машине — `control/0.1.92` (`components/control/active.json`), версия Control из дерева не выводится (см. (д.1)) | **да** (это и есть `${libdir}` python-часть ebuild) | уже делает; компонент-каталог `control/<ver>` | — |
+| `drafters` (2 пакета) | упакованные веса драфтера DFlash2 (`…q4_0-bf16sel.pack` — sycl; `…q4_0-selq4.pack` — cuda/hip/metal) | **нет** (не cmake): это данные из HF-пина `incoai/Qwen3.8-Flash-Next-DFlash2@a22a1744e8…` (`HEAD/terminal/strata_control/drafting.py:238-241 REPO/REVISION/LICENSE`), pack делает `terminal/tools/dflash2_pack.py --q4_0` (docstring рядом с `:236`) | данные не в tarball → остаётся фид/ручная загрузка в `~/Документы/Strata/dflash2/` (у пользователя уже лежит) | скачивание ~0.5 ГиБ (pack 522 458 112 Б, `drafting.py:236-240`), не сборка |
 | vision (не класс фида, а часть компонента) | `strata-vision`, `strata-vision-hip` | **да**, отдельный CMake-проект `terminal/tools/vision` (`strata-0.2.29.ebuild:664,678`) | уже делает (USE=vision), `BUILD.json: vision_archs` (:1244-1248) | уже платим |
 
 Механика каталогов/манифестов (общая для `engine` и `shapes`):
@@ -115,7 +132,7 @@ Read-only дизайн-нота. Дата: 2026-12-11. Изменение фай
 
 | Семейство / артефакт | Нужные данные и тулинг | В пакете (0.2.29 / HEAD) | Чего нет |
 |---|---|---|---|
-| **Qwen3.8-Flash-Next (qwen4exp_*)**, GGUF IQ3_S/UD | движок `flash_next` (дефолт) — текущая конфигурация верна; геометрия `q4_lite` нужна только для `.strata`/Q4S-паков | движок + геометрия по умолчанию; `data/qwen4-sources.json`, `data/gguf_fingerprints.json` | shape-пакет `q4_lite` (если переходим на `.strata`/Q4S) |
+| **Qwen3.8-Flash-Next (qwen4exp_*)**, GGUF IQ3_S/UD | движок `flash_next` (дефолт) — текущая конфигурация верна; геометрия `q4_lite` нужна только для `.strata`/Q4S-паков | движок + геометрия по умолчанию; `data/qwen4-sources.json`, `data/gguf_fingerprints.json` | shape-пакет `q4_lite` — **[0.2.40]** для маршрута больше не нужен: `STRATA_QWEN4_ON_MAIN` снят в 0.2.34, `.strata`-тиры на HIP идут на main-движок (см. (д.3)); в сторе есть feed-компонент `shapes/q4_lite/engine/0.1.76-…` |
 | **GSQ-RCO**-паки (ISTA-DASLab Qwen4-35B-A3B GGUF, IQ1_M и др.) | движок с поддержкой типов IQ: тесты наshape `q4_lite` (`HEAD/engine/CMakeLists.txt:958-959` «GSQ-RCO … n_embd 2048, expert FF 512»), инструмент разбивки `tools/qwen4_split_gguf.py --iq1s-as-iq1m` (`HEAD/engine/CMakeLists.txt:959`) | только тесты в дереве; `data/quant_quality/v1/*` в пакете есть | `tools/qwen4_split_gguf.py` и `terminal/tools/iq_pack.py` (вне closure) |
 | **MTP** (дефолтный драфтер) | `data/draft_vocab*.bin` (6 файлов) + движок | `draft_vocab{,_arabic,_cyrillic,_en,_fr,_latin}.bin` ставятся; живой запуск использует `draft_vocab_cyrillic.bin` из `control/0.1.75.2/data/` | — |
 | **DFlash2** | pack весом-пином (`drafting.py:238-241`), tuned-таблицы `data/dflash2-tuned/` (`drafting.py:333 TUNED_LICENCE_FOLDER`), `terminal/tools/dflash2_pack.py`, `tools/dflash2/*` | `data/dflash2-tuned/` кладётся, **но там только `LICENSE` и `NOTICE.md`** — самой таблицы тюнинга в поставке нет; `dflash2_pack.py` вне closure | таблица tuned-параметров (апстрим её не включил в tarball) + `dflash2_pack.py`; сам pack — из фида/HF |
@@ -223,6 +240,10 @@ Read-only дизайн-нота. Дата: 2026-12-11. Изменение фай
 
 ## Что изменилось 0.2.28 → 0.2.29 → HEAD по движкам/моделям
 
+> **[0.2.40]** раздел описывает сравнение 2026-12-11 (0.2.28/0.2.29/HEAD `7db50583…`,
+> `ENGINE_PV` 0.1.75.0/0.1.77/0.1.78). Актуальная лестница версий (0.2.32 → 0.1.81, пин `4f07a6b1`
+> → 0.1.83, `0.2.40` и пин `715c2c3b…` → **0.1.92**) и дельта cmake-опций 52 → 63 — в **(д.1)** и **(д.2)**.
+
 - **0.2.28 → 0.2.29** (по заголовку ebuild, т.к. снапшота 0.2.28 я не читал):
   `ENGINE_PV 0.1.75.0 → 0.1.77` (каталог компонента `0.1.77-linux-x86_64-hip-rx7900`);
   closure `tools` 42 → 44 имени, +`chat.py`,`highlight.py` = 46 .py
@@ -240,3 +261,152 @@ Read-only дизайн-нота. Дата: 2026-12-11. Изменение фай
   потребители в `terminal/strata_control/*.py` grep-ом не найдены; реальная цена
   shape-сборки (время); применение `SetDefault.tuned` на gfx1100 (нужен `strata doctor`);
   поведение `strata update` с пакетным shape-движом на конкретной версии Control.
+
+---
+
+## (д) Статус под `sci-misc/strata-0.2.40` и live-пином `715c2c3b…` (дополнение 2026-12-24)
+
+Все якоря раздела перечитаны из `T40`/`PIN`/`REL32` (пути в шапке) и из рабочего дерева оверлея.
+Числа, которых нет в этих файлах, в раздел не попали. Развёрнутый разбор env-переключателей,
+A/B-кандидатов и стоп-листа — `docs/strata-switch.md`, раздел 10.
+
+### (д.1) Версии: что является источником истины
+
+| релиз/пин | `ENGINE_PV` (из `engine/CMakeLists.txt:13 project(strata VERSION …)`) |
+|---|---|
+| `0.2.28` | 0.1.75.0 |
+| `0.2.29` | 0.1.77 |
+| `0.2.32` | 0.1.81 |
+| пин `4f07a6b1` (бывший live) | 0.1.83 |
+| **`0.2.40`, пин `715c2c3b…`** | **0.1.92** |
+
+- Карточка релиза v0.2.40 содержит бейдж «eng **0.1.91** / ctl 0.1.92» — расходимся сознательно:
+  упаковки смотрят в `project(… VERSION …)`, а имя каталога компонента
+  `0.<ENGINE_PV>-linux-x86_64-hip-rx7900` эбилд берёт из того же места
+  (`strata-0.2.40.ebuild:1002`, `:1342-1346`; шапка с примечанием о расхождении — `:23`).
+- Подпроект inkling не синхронен с движком: `engine/src/inkling2/CMakeLists.txt:5` = `0.1.83`
+  (в 0.2.32 было `0.1.81`) — это версия бинаря `strata-inkling`, не движка.
+- **Control**: отдельного top-level-каталога/`CMakeLists` в дереве нет ⇒ версия Control из дерева не
+  выводится. Факт машины (чтение): `~/.local/share/strata/components/control/{0.1.75.2, 0.1.92}`,
+  `active.json` → **0.1.92**. Поэтому в таблицах (а)/(б) строки «control … 0.1.78» и
+  `control/0.1.75.2/data/` — история снимка 2026-12-11.
+- Установлено сейчас (чтение): `sci-misc/strata-9999`, компонент
+  `/usr/lib64/strata/components/engine/0.1.83-linux-x86_64-hip-rx7900/` с
+  `"source": "gentoo sci-misc/strata v9999 4f07a6b1821d"` ⇒ на диске сборка прежнего пина;
+  `BUILD.json` уже несёт `vision/vision_cpu/vision_gpu/vision_archs: [gfx1100]` и
+  `hipblaslt_version: 100500`, `engine-component.json` schema 2 c `files[]` = 7, ридеры
+  `strata-vision`/`strata-vision-hip` на месте. Эбилд при этом уже на пине `715c2c3b…`
+  (`strata-9999.ebuild:286`), `PATCH_PV="0.2.40"` (`:257`).
+
+### (д.2) CMake-лицо сборки: 63 `option(STRATA_*)` и те же 26 `-D`
+
+- Инвентарь `option(STRATA_*)` по всему дереву: **52 (0.2.32) → 63 (0.2.40)**, удалённых 0;
+  11 новых — Metal/CUDA/чужие подпроекты или другой arch (`STRATA_BUILD_DSV41` `engine/CMakeLists.txt:1443`,
+  `STRATA_BUILD_NEMOCHONK{,_PACK}` `:1419/:1376`, `STRATA_BUILD_GLIMMER`/`_MUSE_GLIMMER`
+  `:1433/:1429`, `STRATA_CPU_OPT_ZNVER3` `:171`, `STRATA_HIP_PP890_GFX1103`
+  `engine/cmake/backends/hip.cmake:52`, `STRATA_BUILD_DS4_METAL` `engine/metal/CMakeLists.txt:303`,
+  `STRATA_ENABLE_METAL` `engine/src/glimmer/CMakeLists.txt:49`, `STRATA_ENABLE_MOE_PROVIDER`
+  `engine/cmake/backends/cuda.cmake:355`, `STRATA_GLIMMER_AVX2` `engine/src/glimmer/CMakeLists.txt:223`).
+  **В эбилд не добавлено ни одного нового `-D`** — ни одна из них не касается gfx1100/нашего USE.
+- Наших `-DSTRATA_*` — **26, живы все**, раскладка: **19** в engine-пассе
+  (`strata-0.2.40.ebuild:630-711`; сверка с `engine_build/CMakeCache.txt` позиции C: 0 отсутствующих
+  имён, 0 расхождений значения), **6** `STRATA_VISION_*` во втором CMake-пассе
+  `terminal/tools/vision` (`ebuild:812-845`; `vision/CMakeLists.txt:26-30`), **1**
+  `STRATA_ISA_FLOOR` только при `USE=old-cpu` (`ebuild:737`; `vision/CMakeLists.txt:53`).
+  Утверждение раздела (в)2 про «USE=shape-engines + цикл shape-сборок» не реализовано: shape-цикла
+  в эбилде нет, `--shape` не передаётся.
+- `STRATA_HIP_WAVE32_KERNELS`: дефолт **OFF**, якорь `engine/cmake/hip_backend.cmake:145`
+  (в 0.2.32 — `:117`), формулировка та же, «NOT yet proven bitwise equal on every card» — `:144`;
+  **A/B на gfx1100 по-прежнему не сделан и бит-экзактность не доказана** ⇒ в план сборки только как
+  отдельный USE + поштучный замер (см. (д.2) выше и (д.7) п.6).
+
+### (д.3) Линия `q4_lite` / Qwen4-35B-A3B: прежний вывод больше не активен
+
+- `STRATA_QWEN4_ON_MAIN` **снят в 0.2.34**: `terminal/strata_control/qwen4_family.py:65-67` — имя
+  осталось как маркер («RETIRED (0.2.34): no code reads it any more»), docstring `:242` и
+  `main_route_default()` `:231` (не читает fit/RAM/класс карты). В `engine/**` 0.2.40 совпадений 0.
+- `QWEN4_HIP_MAIN_CLASSES` `:224-228`, класс `gfx11` `:226` включает `gfx1100` ⇒ `.strata`-тиры на
+  HIP идут на main-движок.
+- Следствие для строк (б) про `q4_lite` (графа «чего нет»):
+  **отказ Qwen4 из-за отсутствия shape-компонента к 0.2.40 не выводится**. Что остаётся верным:
+  наш эбилд ставит один компонент `engine` и каталогов `components/shapes/…` не создаёт;
+  `USE=model-q4lite` по-прежнему даёт `-DSTRATA_GEOMETRY=q4_lite` (`strata-0.2.40.ebuild:703`) —
+  это выбор геометрии компиляции, а не маршрута, и он оставлен владельцем.
+- Факт машины, которого раньше не было в этих документах: в сторе **есть** feed-компонент
+  `~/.local/share/strata/components/shapes/q4_lite/engine/0.1.76-linux-x86_64-hip-rx7900/`
+  (`id strata-q4-lite`, `shape q4_lite`, `files[]` = 592) — он скачан из фида, пакетом не поставлен.
+
+### (д.4) Cargo/vendor: distfile и live-пин несут битый `Cargo.lock`
+
+- В `T40/app/desktop/src-tauri/Cargo.lock`: `time-macros` **0.2.33** с чексуммой
+  `7e689342…` — т.е. версия от 0.2.33 с чексуммой 0.2.32 (`:4264-4267`); `[[package]]` = **526**,
+  `strata-desktop 0.2.40` (`:3627-3628`). Тот же дефект несёт и live-пин `715c2c3b…`.
+- Замер позиции C (фазы `setup/unpack/prepare/configure`, без compile): `cargo vendor --locked` →
+  **rc=101** (`cannot update the lock file … because --locked was passed`). На пине сработал
+  фолбэк: ewarn + повтор без `--locked` → cargo даунгрейдит `time-macros` до 0.2.32 и вендорит
+  **525** каталогов (526 пакетов минус сам workspace), порог `>100` пройден, `unpack` rc=0; после
+  этого `cargo metadata --offline --locked` в дереве пина → rc=0.
+- Сейчас путь **одинаков в обоих эбилдах**: попытка `--locked`, при отказе ewarn + повтор без него —
+  `strata-0.2.40.ebuild:926-942` (порог «вендорилось >100 каталогов» `:943-946`),
+  `strata-9999.ebuild:954-970`. Раньше (замер C) в релизном эбилде фолбэка не было и `unpack`
+  падал — это было единственное место, где `=sci-misc/strata-0.2.40` при `USE=… desktop` не
+  применялось.
+- **Офлайн-путь требует строки в `SRC_URI`**: ветка «готовый архив» ищет
+  `${DISTDIR}/strata-desktop-${MY_PV}-crates.tar.xz` (`strata-0.2.40.ebuild:879-884`), но внутри
+  фазы `DISTDIR` — зеркало `${T}/../distdir`, пересобираемое из `SRC_URI` (замер позиции C: архив,
+  положенный только во внешний `DISTDIR`, к следующему вызовом фазы исчезал и печаталось
+  `no strata-desktop-0.2.40-crates.tar.xz in DISTDIR`). Без строки в `SRC_URI` фаза архив не видит.
+
+### (д.5)closure и учитываемые счётчики
+
+- Closure `tools` (union имён `src_install` + `chat.py`/`highlight.py`): в 0.2.29 было 46 `.py`
+  (раздел (а)/(в)); по замеру позиции B **0.2.32 = 47 имён / 49 `.py`, 0.2.40 = 48 имён / 50 `.py`**
+  (новое имя — `nemochonk_tokenizer`; `ARCHIVE_UNION` 44 → 45). На установленной сейчас сборке от
+  пина `4f07a6b1` факт: `equery f sci-misc/strata | grep -c '^/usr/lib64/strata/tools/.*[.]py$'` = **47**.
+  Ожидание «50» для 0.2.40 на merged-дереве **не проверено** (нужен merge).
+- Дистрибутивы: `sci-misc/strata/Manifest` — **5 DIST-строк** (`0.2.28/0.2.29/0.2.32/0.2.40/9999`),
+  `AUX` нет (`thin-manifests = true`); прунинга эбилдов не было. Хэши `strata-0.2.40.tar.gz`
+  (60 942 747 Б) и `strata-9999.tar.gz` (60 975 999 Б) сверены независимо (позиция C: digest `[ ok ]`).
+
+### (д.6) Якоря этого документа, которые сдвинулись к 0.2.40 (перечитаны)
+
+| якорь в тексте (0.2.29/HEAD) | 0.2.40 |
+|---|---|
+| `hipblaslt_tuning.py:34,37,253` | номера **те же**; `SWITCH` — `:29`; движковый сайт `engine/src/prefill/gemm.cu:543`, лог «hipBLASLt tuning enabled» — `gemm.cu:652` |
+| `gemm.cu:289-299` / `:265-280` (opt-in и поиск таблицы) | в 0.2.40 адрес опроса переключателя — `gemm.cu:543`; строка логов — `:652` (старые адреса относятся к 0.1.77) |
+| `prefill.cpp:353` (`STRATA_PF_FUSED`: CUDA by default, HIP opt-in) | `prefill.cpp:428` (тот же комментарий), код — `:437` |
+| `option(STRATA_BUILD_HY4/INKLING2/LING32)` `:1042/:1113/:1035` | `:1298` / `:1369` / `:1291`; `STRATA_BUILD_HY4_FLASH` `:804` → `:1060`; `STRATA_BUILD_INKLING` `:1368`; inkling HIP-подпроект `src/inkling2/CMakeLists.txt:243` |
+| `option(STRATA_Q4S … ON)` `strata_geometry.cmake:76-83`, `STRATA_GEOMETRY` `:11/12` | файл **байт-идентичен** 0.2.32→0.2.40: `STRATA_GEOMETRY` `:11`, `STRATA_Q4S` `:76` |
+| `kernels.cu:3115` (bf16 WMMA-сайт) | `engine/src/prefill/kernels.cu:4309` (патчится наш `strata-0.2.40-wmma-bf16.patch`); остальные сайты — `wmma_gemm.cu:89,508`, `hip_unsloth_wmma.hpp:172,189` (`:207` — trap-заглушка, не патчится осознанно) |
+| `strata-0.2.29.ebuild:1258/1296/935-936` (стейдж tuning, package_engine, bench) | у текущего эбилда: стейдж tuning/стейдж компонента и `package_engine.py --out …/components/engine` — `strata-0.2.40.ebuild` (`strata_engine_component()`, блок `:1339-1520`) |
+
+Якоря, которые к 0.2.40 **не перечитывались** и требуют проверки перед переиспользованием:
+`drafting.py`, `retired.py`, `shape_engine.py`, `engine_component.py`, `vision_reader.py`,
+`feed_tool.py`, `package_terminal.py`/`package_engine.py` (кроме фактов позиции C),
+`terminal/tools/*.py`, `docs/AMD_HIP.md` (кроме цитат в `docs/strata-switch.md` 5.4 и 10.6:
+абзац про RDNA3 Pictures теперь `:471`).
+
+### (д.7) Не проверено / не доказано (явно)
+
+1. **Compile и merge**: ни одной сборки 0.2.40/9999 не было; `bf16`-патч и wave32 в бою не
+   проверялись; переход `9999 → 0.2.40` требует явного unmerge (тот же набор файлов).
+2. **RUNPATH-гард** упаковщика (`package_engine.py`, блоки RUNPATH) — не проверялся;
+   в configure аргументы на месте (`CMAKE_BUILD_WITH_INSTALL_RPATH=ON`, `CMAKE_INSTALL_RPATH=$ORIGIN`
+   — замер позиции C), но итоговый бинарь не смотрелся.
+3. **SONAME-список `SYSTEM-LIBS.txt`** внутри компонента 0.2.40 — не читался; слоты ROCm
+   (`libamdhip64`, `librocblas`, `libhipblaslt`) не сверялись.
+4. **Счётчик `tools/*.py` в `${libdir}/tools`** (ожидание 50) — только после merge.
+5. **`vision_archs`/`vision*` в `BUILD.json` 0.2.40** — не проверено (у установленного 0.1.83 есть;
+   у 0.2.40 — нет данных).
+6. **A/B-замеры и бит-экзактность wave32 на gfx1100** — не измерялись ни разу; все кандидаты —
+   находки по коду.
+7. **Поведение при другом USE-профиле** фазами не покрыто: прогнан только профиль владельца. Остальное
+   покрыто матрицей `REQUIRED_USE` через `portage.dep.check_required_use` (16 кейсов, 0 расхождений):
+   `model-flashnext`+`model-q4lite` → отказ, `ling32`+`hip` → отказ, `cuda`+`vision`,
+   `cuda`+`hip`, `desktop` без `build-online`, `tui` без `python`, `hip` без `amdgpu_targets_*` →
+   отказ; профиль владельца, `hip` без desktop, `ling32+cuda`, CPU-профиль без `vision` → валидны.
+8. **Версия Control** (0.1.92 из карточки релиза) из дерева не подтверждается; «движок 0.1.91» из
+   карточки расходится с `CMakeLists` (0.1.92) и не объяснён.
+9. **`HSA_USERPTR_FOR_PAGED_MEM`**: в HSA-runtime ROCm 10.2 строк переменной нет
+   (`/usr/lib64/libhsa-runtime64.so.1.21.0` — 0 совпадений, `HSA_ENABLE_SDMA` — 5), при этом апстрим
+   продолжает её советовать (`docs/AMD_HIP.md:421,435,439`) — применимость к другим сборкам ROCm не изучалась.

@@ -14,9 +14,17 @@ Runbook для одной машины: **RX 7900 XTX (gfx1100, 24 ГБ), ROCm 1
 
 Замеры состояния системы, цитируемые ниже, получены **только чтением** 2026-12-06.
 
+> **Статус на 2026-12-24 (линия STRATA-UPDATE-2, позиция D).** Разделы 1–8 — снимок
+> 2026-12-06…2026-12-11: движок `0.1.75.0`/`0.1.77`, Control `0.1.74.4`, эбилды `0.2.28`/`0.2.29`.
+> Они не переписываются (это история проверки), а устаревшие в них числа и пути помечены
+> «**[0.2.40]**». Актуальное состояние — **раздел 10**: атом `sci-misc/strata-9999` на пине
+> `715c2c3b…` (`strata-9999.ebuild:286`), движок **`0.1.92`** (`engine/CMakeLists.txt:13`), Control
+> в сторе — **`0.1.92`** (`components/control/active.json`), в оверлее пять эбилдов
+> (`0.2.28`, `0.2.29`, `0.2.32`, `0.2.40`, `9999`) — прунинга не было.
+
 Содержание: 1. диагноз · 2. доставка ebuild в portage · 3. `/etc/portage` · 4. конкуренция с
 `::pf4public` · 5. проверка vision · 6. замер скорости до/после · 7. откат · 8. известные
-непроверенные вещи · 9. источники.
+непроверенные вещи · 9. источники · 10. ревизия под `0.2.40` и live-пин `715c2c3b…` (2026-12-24).
 
 ---
 
@@ -29,7 +37,7 @@ Runbook для одной машины: **RX 7900 XTX (gfx1100, 24 ГБ), ROCm 1
 | `equery which sci-misc/strata` | `/var/db/repos/pf4public/sci-misc/strata/strata-9999.ebuild` — виден (и установлен) атом из `::pf4public` |
 | `equery list -p sci-misc/strata`, `portageq best_visible / sci-misc/strata` | `sci-misc/strata-9999` |
 | `USE` в `/etc/portage/package.use/90-llm:14` | `sci-misc/strata hip tui desktop build-online` — **флага `vision` нет, и в ebuild `::pf4public` такого флага нет** |
-| `/usr/lib64/strata/components/engine/0.1.75.0-linux-x86_64-hip/BUILD.json` | **33 байта**: `{"hipblaslt_version": 100500}` |
+| `/usr/lib64/strata/components/engine/0.1.75.0-linux-x86_64-hip/BUILD.json` | **33 байта**: `{"hipblaslt_version": 100500}` · **[0.2.40]** сегодня это `/usr/lib64/strata/components/engine/0.1.83-linux-x86_64-hip-rx7900/BUILD.json`, и он уже несёт `vision*`-ключи (см. 10.1) |
 | `…/engine-component.json` того же каталога | 1031 байт, `schema_version 2`, `files[]` = **5** записей |
 | `find /usr/lib64/strata /usr/lib/strata-desktop -name 'strata-vision*'` | **пусто** — читателей картинок нет вообще |
 
@@ -142,6 +150,9 @@ build-online cuda desktop hip old-cpu +python test tui +vision
 ```
 
 `+python` и `+vision` **включены по умолчанию**, поэтому текущей строки формально достаточно;
+> **[0.2.40]** актуальный `IUSE` — `strata-0.2.40.ebuild:320`: к списку выше добавлены
+> `+model-flashnext model-q4lite hy4 +inkling ling32` (у `9999` — то же, `:348`), `REQUIRED_USE`
+> `:328`, `RESTRICT` `:341`.
 явное `vision` — страховка от случайного `-vision` в другом файле:
 
 ```
@@ -246,7 +257,11 @@ emerge -av '=sci-misc/strata-0.2.28::sokol08-overlay'
   `emerge -av …`, затем `emerge --depclean -a`.
 - **Висячий симлинк в сторе**: `~/.local/share/strata/components/engine/0.1.75.0-linux-x86_64-hip`
   указывает на `/usr/lib64/strata/components/engine/0.1.75.0-linux-x86_64-hip` (проверено: сейчас
-  **живой**). После `emerge -C` цель исчезнет → ссылка повиснет и **заблокирует** нашу ссылку с тем
+  **живой**). **[0.2.40]** сегодня пара называется иначе:
+  `~/.local/share/strata/components/engine/0.1.83-linux-x86_64-hip-rx7900` →
+  `/usr/lib64/strata/components/engine/0.1.83-linux-x86_64-hip-rx7900` (тоже живой); после merge
+  пина `715c2c3b…` имя станет `0.1.92-linux-x86_64-hip-rx7900`. Суть шага не меняется.
+  После `emerge -C` цель исчезнет → ссылка повиснет и **заблокирует** нашу ссылку с тем
   же именем (ситуацию разбирает наш лаунчер: `files/strata-launcher.in:86-98`, сообщение на `:91`).
   Что делать:
   ```sh
@@ -254,7 +269,8 @@ emerge -av '=sci-misc/strata-0.2.28::sokol08-overlay'
   # либо ничего: обычный запуск strata сам перелинкует (launcher.in:91-93)
   ```
   Имя каталога движка у нас **то же** (`0.1.75.0-linux-x86_64-hip`; версия берётся из
-  `engine/CMakeLists.txt`, `ebuild:778-781`), поэтому после merge ссылка снова укажет на
+  `engine/CMakeLists.txt`, `ebuild:778-781`; **[0.2.40]** — `engine/CMakeLists.txt:13`, а читают её
+  сейчас в `strata-0.2.40.ebuild:1002` и `:1342-1346`, имя каталога — `0.1.92-…-rx7900`), поэтому после merge ссылка снова укажет на
   существующую папку — теперь на нашу.
 
 ### 4.3 Чего НЕ удалять
@@ -262,8 +278,10 @@ emerge -av '=sci-misc/strata-0.2.28::sokol08-overlay'
 - `~/.local/share/strata/components/engine/0.1.73-linux-x86_64-hip-rx7900/` — **1,1 ГБ, подписан,
   активен**: единственный ридер картинок, который сегодня гарантированно работает (там же
   `hipblaslt_version 100200` и `tuning/gfx1100-hipblaslt-100200.txt`). Не удалять, не править его
-  `BUILD.json`, не перемещать.
+  `BUILD.json`, не перемещать. ⚠️ **[0.2.40]** этого каталога в сторе больше нет (проверено
+  `ls`/`find` 2026-12-24); в сторе сейчас `0.1.83-…` (симлинк в `/usr`), `0.1.84-…`, `0.1.91-…`.
 - `~/.local/share/strata/components/control/0.1.74.4/` (+ `active.json`) — Control-компонент.
+  ⚠️ **[0.2.40]** сегодня: `control/{0.1.75.2, 0.1.92}`, `active.json` → **0.1.92**.
 - data-каталог `~/Документы/Strata` (модели, `Models/`, `packs/`, `dflash2/`, `run-*.sh`,
   `strata-*.json`) и `~/.local/share/strata/{install,logs}` — ран-конфиги и журнал.
 
@@ -290,6 +308,10 @@ ls -la "$E"
 ```
 и в `ls -la "$E"` — файлы `strata-vision` и `strata-vision-hip`.
 Сегодня там (pf4public) — `BUILD.json` 33 Б без ключей `vision*` и **ни одного** `strata-vision*`.
+> **[0.2.40]** ожидание уже стало фактом: в установленном нашем компоненте
+> `0.1.83-linux-x86_64-hip-rx7900/` лежат `strata-vision` и `strata-vision-hip`, а `BUILD.json`
+> несёт `vision: "gpu"`, `vision_cpu`, `vision_gpu`, `vision_archs: ["gfx1100"]` (проверено чтением
+> 2026-12-24; у feed-компонента `0.1.91-…` — `vision_archs: [gfx1100, gfx1101, gfx1102]`).
 
 Ридеры `--help` **не понимают** (`unknown argument --help`, exit 2) — подсказка старого
 `pkg_postinst` была неверна. Живой ридер проверяется usage-строкой и резолвом SONAME:
@@ -324,7 +346,8 @@ STRATA_VISION_STATUS=1 strata launch          # без traceback: engine + reade
 **Что ставит наш ebuild** — один класс компонентов, `engine`:
 движок `0.<ENGINE_PV>-linux-x86_64-hip-rx7900` (`ENGINE_PV` — версия CMake-проекта
 `engine/CMakeLists.txt`, не `${PV}`: 0.1.75.0 в 0.2.28, **0.1.77 в 0.2.29**, 0.1.78 на
-HEAD `7db50583…`), плюс `data/` с тюнинговыми таблицами релиза, плюс python-пакет `tools`
+HEAD `7db50583…`; **[0.2.40]** дальше лестница такая: `0.2.32 → 0.1.81`, пин `4f07a6b1` → `0.1.83`,
+`0.2.40` и пин `715c2c3b…` → **`0.1.92`** — всюду `engine/CMakeLists.txt:13`), плюс `data/` с тюнинговыми таблицами релиза, плюс python-пакет `tools`
 (см. 5.1.1). SONAME ROCm (`libamdhip64`, `librocblas`, `libhipblaslt`) не бандлятся —
 `SYSTEM-LIBS.txt` в компоненте говорит «бери из системы».
 
@@ -332,7 +355,7 @@ HEAD `7db50583…`), плюс `data/` с тюнинговыми таблицам
 
 | класс фида | у `sequence 154` | как относится к нам |
 |---|---|---|
-| `control` | 2 пакета (linux, windows), версия 0.1.78 | ставится терминалом из фида, не ebuild-ом |
+| `control` | 2 пакета (linux, windows), версия 0.1.78 **[0.2.40]**: активный Control на машине — `control/0.1.92`; версия Control из дерева не выводится (см. `docs/strata-engines-readiness.md` (д.1)) | ставится терминалом из фида, не ebuild-ом |
 | `shape_engines` | 54 пакета, отдельный `build_id 4da72cca05cc` | hip-семейство накрывает gfx1100-1103 + gfx1150; это НЕ наш компонент |
 | `dsv41` | 5 пакетов | замороженное DeepSeek-семейство (`feed_tool.py --carry-dsv41`) |
 | `drafters` | 2 пака | DFlash2 `q4_0-bf16sel` (только sycl) и `q4_0-selq4` (hip-бэкенд); данные, не движки |
@@ -373,7 +396,7 @@ equery f sci-misc/strata | grep -c '^/usr/lib64/strata/tools/.*[.]py$'   # 0.2.2
 
 | опция / патч | для каких семейств | применено у нас? | эффект на Qwen3.8-Flash-Next | конфликт / компромисс | как включить |
 |---|---|---|---|---|---|
-| `files/strata-0.2.29-wmma-bf16.patch` (наш) | все: любой bf16 WMMA (основной GEMM + экспертный unsloth-путь) | **да**, оба ebuild (у 9999 через `PATCH_PV="0.2.29"`) | нет: байты фрагментов приходят только через `reinterpret_cast`/`bit_cast`, замена `typedef __bf16` → `short` бит-идентична | это единственный фикс всех bf16 WMMA-сайтов дерева: 7 сайтов (`wmma_gemm.cu:89,508`, `kernels.cu:3115`, `hip_unsloth_wmma.hpp:172,189,207`, `sycl/.../kernels.dp.cpp:2216`); не патчатся только `:207` (`#else`-заглушка, `mma()=__builtin_trap()`, недостижима для gfx1100/gfx1201) и SYCL (вне нашего USE) | уже; применяется при `USE=hip` и если в файле жив `typedef __bf16 hb16` |
+| `files/strata-0.2.40-wmma-bf16.patch` (наш; для `0.2.28/0.2.29/0.2.32` лежат одноимённые копии) | все: любой bf16 WMMA (основной GEMM + экспертный unsloth-путь) | **да**, оба актуальных ebuild: `strata-0.2.40.ebuild:992` (`eapply` под grep-guard’ом `:984`); у `9999` имя патча задаёт `PATCH_PV="0.2.40"` (`:257`) | нет: байты фрагментов приходят только через `reinterpret_cast`/`bit_cast`, замена `typedef __bf16` → `short` бит-идентична | это единственный фикс всех bf16 WMMA-сайтов дерева: 7 сайтов (в 0.2.40: `wmma_gemm.cu:89,508`, `kernels.cu:4309`, `hip_unsloth_wmma.hpp:172,189,207`, `sycl/.../kernels.dp.cpp:2216`); не патчатся только `:207` (`#else`-заглушка, `mma()=__builtin_trap()`, недостижима для gfx1100/gfx1201) и SYCL (вне нашего USE) | уже; применяется при `USE=hip` и если в файле жив `typedef __bf16 hb16` |
 | `::pf4public wmma-bf16-r2.patch` | то же | **нет — дубль** | ноль | покрыт ровно тот же набор из 5 ханков (0 отличий после нормализации), т.е. не надмножество; применять его вместе с нашим нельзя — второй падает как уже применённый | не нужен |
 | `::pf4public wmma-bf16-r1.patch` | то же | **нет** | ноль | подмножество (3 ханка, без `hip_unsloth_wmma.hpp`) → без ханка `:189` не компилируется активная для gfx1100 ветка unsloth-ядра | не нужен |
 | `::pf4public wmma-bf16.patch`, `llama-wmma-bf16.patch` | старые 0.2.x / ggml | **не применим** | — | не ложится на 0.2.29/HEAD: пути `a/src/prefill/...` (layout без `engine/`), `ggml/src/ggml-cuda/mma.cuh` в 0.2.28+ отсутствует | — |
@@ -384,7 +407,7 @@ equery f sci-misc/strata | grep -c '^/usr/lib64/strata/tools/.*[.]py$'   # 0.2.2
 | `USE=model-flashnext` / `USE=model-q4lite` → `-DSTRATA_GEOMETRY=…` | наша модель / Qwen4-35B-A3B (`.strata` v6, Q4S, GSQ-RCO IQ-паки) | **да**: взаимоисключающая группа, дефолт `+model-flashnext` | **критично**: с `model-q4lite` ядер Qwen3.8-Flash-Next в движке нет вообще (`strata_geometry.cmake:11`/HEAD `:12`) | это и есть единственный жёсткий конфликт: одна геометрия на сборку; оба профиля в `slot=0` → переустановка с заменой; с `q4_lite` включаются `STRATA_Q4S`/`STRATA_Q4_OPT` (`:39-51`) | `USE="-model-flashnext model-q4lite"` |
 | shape-движки `SHAPE=hy4\|inkling2\|ling32` | Hy4-Flash, Inkling-2-Mini, Ling-3.2-Air | **невозможно из этого distfile** | ноль — не собирается | в tarball нет `engine/include/strata/core/geometries/{hy4,inkling2,ling32}.hpp` (есть только `flash_next,q4_lite,q4_mid,q4_big,q4_deep`); `tools/packaging/shape_build.sh:19-30` без хедера останавливается, а пакеты фида несут свой хедер (`STRATA_GEOMETRY_FILE`) | только фид либо свой `STRATA_GEOMETRY_FILE`, собранный из файлов модели |
 | `dsv41` (DeepSeek-V4.1-Flash) | retired | **не вводим намеренно** | нет | движок выведен из Strata после 0.2.13; модель отвергается до старта (`terminal/strata_control/retired.py:4-6`) | — |
-| `STRATA_PF_FUSED` (env/run-config, не cmake) | экспертный prefill, все семейства | **не трогаем** | при `1` expert-путь prefill идёт fused int8 WMMA-ядрами — тот же путь, который чинит наш патч | HIP-дефолт выкл (`prefill.cpp:350-356`), но в живом логе напечатано `STRATA_PF_FUSED=1`; вместе с hipBLASLt-таблицой gfx1100 не мерялось → включать по одному | env `STRATA_PF_FUSED=0/1` или run-config |
+| `STRATA_PF_FUSED` (env/run-config, не cmake) | экспертный prefill, все семейства | **не трогаем** | при `1` expert-путь prefill идёт fused int8 WMMA-ядрами — тот же путь, который чинит наш патч | HIP-дефолт выкл (в 0.2.40 — `prefill.cpp:428` комментарий и `:437` код; в 0.2.29 было `:350-356`), но в живом логе напечатано `STRATA_PF_FUSED=1`; вместе с hipBLASLt-таблицой gfx1100 не мерялось → включать по одному | env `STRATA_PF_FUSED=0/1` или run-config |
 | hipBLASLt-таблица gfx1100 | наша карта (не семейство) | стейджится, opt-in | нет (таблица в компоненте есть) | `auto` её не берёт: `AUTO_USES_TABLE=False`, `AUTO_ARCHS` без gfx1100 (`hipblaslt_tuning.py:34,37,253`) | `STRATA_HIPBLASLT_TABLE=on` / `"hipblaslt_table": true` |
 | DFlash2 на gfx1100 | Qwen3.8 (спекулятивный decode) | — | это про основную модель: статус `untested`, а `--draft-fallback none` жёсткий | ни один семейный флаг этого не чинит; тема для замеров (§ 6) | `--draft dflash2` с пометкой «untested» |
 
@@ -420,7 +443,7 @@ FLAG-MAP: флаг → что реально меняет в сборке → с
 | `hy4` | `-DSTRATA_BUILD_HY4=ON` (бинарь `strata-hy4`, CUDA/HIP) | — (GPU-бэкенд и так обязателен: `?? ( cuda hip )`) | не мешает никому; цена — компайл и VRAM при запуске |
 | `ling32` | `-DSTRATA_BUILD_LING32=ON` (бинарь `strata-ling32`) | `ling32? ( cuda )` | на HIP не проверен (апстрим: CUDA/Mode A) |
 | нет флага: `STRATA_BUILD_HY4_FLASH` | не передаётся: tree сам `set(OFF)` вне «CUDA без HIP» | — | на ROCm недоступен ни при каких USE |
-| нет флага: `STRATA_PF_FUSED` | не cmake-опция: env / run-config (`prefill.cpp:350-356`) | — | runtime-конфликт с hipBLASLt-таблицей gfx1100 → мерить по очереди |
+| нет флага: `STRATA_PF_FUSED` | не cmake-опция: env / run-config (в 0.2.40 — `prefill.cpp:428`/`:437`) | — | runtime-конфликт с hipBLASLt-таблицей gfx1100 → мерить по очереди |
 | нет флага: `dsv41` | не вводим: движок выведен из Strata (`terminal/strata_control/retired.py:4-6`) | — | — |
 
 Пустых «для документации» флагов нет: `model-*` переключают `-DSTRATA_GEOMETRY`,
@@ -515,7 +538,10 @@ print("GPU_MIN_VRAM_GB:", v.GPU_MIN_VRAM_GB, "default@24GB:", v.default_mode(24.
 ### 5.1.4. Окружение Strata: ревизия /etc/environment (2026-12-11)
 
 Запрошено владельцем: оставить только то, что полезно на RX 7900 XTX (gfx1100) и
-Qwen3.8-Flash-Next (пак IQ3_S). Критерий «полезно»: переменная (а) читается движком
+Qwen3.8-Flash-Next (пак IQ3_S). **[0.2.40]** ревизия этого блока по дереву 0.2.40 — раздел 10.10
+(сдвинувшиеся якоря, `STRATA_PF_GEMM` больше не нужен: ставит движок, дефолт watchdog — 60 с,
+`HSA_USERPTR_FOR_PAGED_MEM` подтверждённо мертва в ROCm 10.2 и при этом всё ещё лежит в env-блоке
+`strata-iq3_s.json`). Критерий «полезно»: переменная (а) читается движком
 (`std::getenv` в снапшотах v0.2.29 и HEAD — имена совпали полностью, ни одна из наших
 не переименована), (б) меняет поведение именно на gfx1100/этом паке, (в) не ставится
 самим движком (arch-defaults) или лаунчером (run-config/UI). Подтверждение брал из живого
@@ -526,7 +552,7 @@ Qwen3.8-Flash-Next (пак IQ3_S). Критерий «полезно»: пере
 | Переменная | Якорь чтения | Почему осталась |
 |---|---|---|
 | `STRATA_HIPBLASLT_TABLE=on` | `engine/src/prefill/gemm.cu:289-350` | на gfx1100 таблица opt-in; лог: `hipBLASLt tuning enabled (32 rows, gfx1100, version 100500)` |
-| `STRATA_PF_FUSED` — **не в env** | `generate.cpp:13669`, лог `prompt experts on the fused int8 kernels (STRATA_PF_FUSED=1)` | его включает переключатель приложения; гонять A/B надо в run-config, а не здесь |
+| `STRATA_PF_FUSED` — **не в env** | `generate.cpp:13669` **[0.2.40]**: в 0.2.40 этот сайт — `engine/src/prefill/prefill.cpp:7647` (лог `prompt experts on the fused int8 kernels (STRATA_PF_FUSED=1…)`), опрос переключателя — `:437` (комментарий `:428`) | его включает переключатель приложения; гонять A/B надо в run-config, а не здесь |
 | `STRATA_PF_GEMM=1` | `prefill.cpp:1106` | fused prompt GEMM на матричных ядрах gfx11; он же условие `STRATA_PF_PAD` |
 | `STRATA_PF_SWITCH_MIN_T=4096` | `prefill.cpp:1018` (дефолт 0) | переключения численности только на чанках ≥ 4096 токенов |
 | `STRATA_SCORES_THREAD=1` | `kernels/qsa_scores_gfx1100_parity.cpp:130` | gfx1100-ветка QSA-скоринга |
@@ -583,6 +609,8 @@ STRATA_HIPBLASLT_TABLE=on strata launch <конфиг>    # либо в ран-�
 с версией в таблице (`:18`: таблица другой версии не используется). Файл уже лежит в компоненте:
 `/usr/lib64/strata/components/engine/0.1.75.0-linux-x86_64-hip/tuning/gfx1100-hipblaslt-100500.txt`
 (заголовок `STRATA_HIPBLASLT_TUNING_V1 gfx1100 100500`); у golden 0.1.73 — файл на `100200`.
+**[0.2.40]** актуальный путь: `/usr/lib64/strata/components/engine/0.1.83-linux-x86_64-hip-rx7900/tuning/gfx1100-hipblaslt-100500.txt`
+(проверено `ls`); golden-каталога 0.1.73 в сторе больше нет.
 Путь к таблице в окружение движка (`STRATA_HIPBLASLT_TUNING`) вживляется автоматически:
 `strata_control/setup_config.py:449-451`.
 
@@ -623,6 +651,8 @@ emerge -av sci-misc/strata         # equery/portageq покажут pf4public 99
 
 Со стором компонентов: после unmerge нашей сборки каталог
 `/usr/lib64/strata/components/engine/0.1.75.0-linux-x86_64-hip` исчезнет, а ссылка в
+**[0.2.40]** сегодня это `…/engine/0.1.83-linux-x86_64-hip-rx7900` (и симлинк в сторе, и каталог
+в `/usr`) — названия изменятся вместе с `ENGINE_PV` (см. 4.2 и 10.1). Ссылка в
 `~/.local/share/strata/components/engine/` повиснет — почистить
 `find ~/.local/share/strata/components/engine -maxdepth 1 -xtype l -delete`; при следующем запуске
 `strata` лаунчер перелинкует сам (`strata-launcher.in:86-98`). **Не трогать** golden-каталог
@@ -697,3 +727,238 @@ emerge -av sci-misc/strata         # equery/portageq покажут pf4public 99
 - Локализация (почему русские тексты уже есть и при чём тут `serve/web/locales`):
   `docs/strata-localization.md` — там же проверка каталогов после сборки и ответ на вопрос,
   почему vision-диагностика не требует перевода engine-компонента.
+
+---
+
+## 10. Ревизия под `0.2.40` и live-пин `715c2c3b…` (2026-12-24)
+
+Позиция D линии STRATA-UPDATE-2. Правки этого файла + `docs/strata-engines-readiness.md`; пакет,
+`/etc`, git-индекс не трогались, `emerge`/фазы/сборка не запускались.**Деревья, из которых заново
+прочитан каждый якорь раздела**: `Strata-0.2.40`
+(`.opencode/taskflow/ses_d5eb88f78ffeJRgJs5pe8zV57A/scratch/wave2/trees/Strata-0.2.40`), база
+сравнения `Strata-0.2.32` и прежний пин `Strata-4f07a6b1`
+(`.opencode/taskflow/ses_d7d4b3cf8ffe1FeUw5eb63OS4R/scratch/trees/`). Мои сырые замеры:
+`.opencode/taskflow/ses_d59c8560effen5QrtqC9LVg9IP/scratch/raw/anchors*.txt`.
+
+### 10.1 Версионный фундамент и что реально стоит на машине
+
+| предмет | факт на 2026-12-24 (чтение) |
+|---|---|
+| установленный атом | `sci-misc/strata-9999`; `qlist sci-misc/strata \| wc -l` = **1453**; `equery f sci-misc/strata \| grep -c '^/usr/lib64/strata/tools/.*[.]py$'` = **47** |
+| каталог движка в `/usr` | `/usr/lib64/strata/components/engine/0.1.83-linux-x86_64-hip-rx7900/` (единственный). `BUILD.json`: `version 0.1.83`, `source "gentoo sci-misc/strata v9999 4f07a6b1821d"`, `variant rx7900`, `archs [gfx1100]`, `vision gpu`, `vision_cpu strata-vision`, `vision_gpu strata-vision-hip`, `vision_archs [gfx1100]`, `hipblaslt_version 100500`; `engine-component.json` schema 2, `files[]` = **7**; рядом лежат `strata-vision` и `strata-vision-hip`, плюс `tuning/gfx1100-hipblaslt-100500.txt` |
+| ⇒ | это сборка **прежнего** пина `4f07a6b1`. Эбилд уже переставлен на `715c2c3b…` (`strata-9999.ebuild:286`, `PATCH_PV="0.2.40"` `:257`) ⇒ следующий merge даст каталог `0.1.92-linux-x86_64-hip-rx7900`: имя строится из `ENGINE_PV`, который вычитывается из `engine/CMakeLists.txt:13` (`ebuild:1002`, `:1342-1346`) |
+| лестница `ENGINE_PV` | `0.2.28 → 0.1.75.0` · `0.2.29 → 0.1.77` · `0.2.32 → 0.1.81` · пин `4f07a6b1` → `0.1.83` · **`0.2.40` и пин `715c2c3b…` → `0.1.92`** (везде — `engine/CMakeLists.txt:13 project(strata VERSION …)`). Подпроект inkling не синхронен: `engine/src/inkling2/CMakeLists.txt:5` = `0.1.83` (был `0.1.81`) |
+| расход с карточкой релиза | в теле релиза v0.2.40 бейдж «eng **0.1.91** / ctl 0.1.92». Источник истины упаковки — `project(… VERSION …)`, то есть **0.1.92**; расхождение зафиксировано в шапке эбилда (`strata-0.2.40.ebuild:23`) и остаётся необъяснённым (версию Control из дерева подтвердить нельзя: top-level-каталога/`CMakeLists` для Control в дереве нет) |
+| Control | ставится не пакетом, а терминалом из фида. Стор: `~/.local/share/strata/components/control/{0.1.75.2, 0.1.92}`, `active.json` → **0.1.92**. Все упоминания `0.1.74.4` / `0.1.75.2` / `0.1.78` в разделах 1–7 — история |
+| стор движка сегодня | `~/.local/share/strata/components/engine/`: симлинк `0.1.83-linux-x86_64-hip-rx7900` → в `/usr` (живой), плюс feed-каталоги `0.1.84-…` и `0.1.91-…`. **Golden-каталог `0.1.73-linux-x86_64-hip-rx7900` из стора удалён** ⇒ советы «не удалять 0.1.73» (4.3) и эталон раздела 1 больше не действуют |
+| shape-компоненты | в сторе есть feed-компонент `components/shapes/q4_lite/engine/0.1.76-linux-x86_64-hip-rx7900/` (`id strata-q4-lite`, `shape q4_lite`, `files[]` = 592). Наш пакет shape-каталогов по-прежнему **не** ставит (`package_engine.py --out …/components/engine`, без `--shape`) |
+| эбилды оверлея | `sci-misc/strata/strata-{0.2.28,0.2.29,0.2.32,0.2.40,9999}.ebuild`; `Manifest` — **5 DIST-строк**, `AUX` нет (`thin-manifests`); `files/` — три пары патчей (`0.2.28/0.2.29/0.2.32`) + новые `strata-0.2.40-{disable-updater,wmma-bf16}.patch` + `strata-launcher.in` |
+| `IUSE` актуального эбилда | `strata-0.2.40.ebuild:320` = `build-online cuda desktop hip +model-flashnext model-q4lite hy4 +inkling ling32 old-cpu +python test tui +vision` (`REQUIRED_USE` `:328`, `RESTRICT` `:341`). У 9999 набор тот же: `:348/:356/:375` |
+
+### 10.2 CMake-опции: `option(STRATA_*)` 52 → 63 и наши 26 `-D`
+
+- Метод — regex `^[ \t]*option(STRATA_[A-Z0-9_]+` по всем `CMakeLists.txt`+`*.cmake` дерева:
+  **52 имени в 0.2.32 → 63 в 0.2.40**, удалённых **0**, дрейф дефолтов 6 — «ложный» (к главным
+  объявлениям добавились дубли в новых подпроектах). Все 11 новых не дают ни чего полезного на
+  Linux+HIP и не должны попасть в `-D`: `STRATA_BUILD_DSV41` (`engine/CMakeLists.txt:1443`),
+  `STRATA_BUILD_NEMOCHONK` (:1419), `STRATA_BUILD_NEMOCHONK_PACK` (:1376), `STRATA_BUILD_GLIMMER`
+  (:1433), `STRATA_BUILD_MUSE_GLIMMER` (:1429), `STRATA_CPU_OPT_ZNVER3` (:171 — тюнинг под Zen 3,
+  мы znver4), `STRATA_HIP_PP890_GFX1103` (`engine/cmake/backends/hip.cmake:52` — HIP, но только
+  gfx1103), `STRATA_BUILD_DS4_METAL` (`engine/metal/CMakeLists.txt:303`), `STRATA_ENABLE_METAL`
+  (`engine/src/glimmer/CMakeLists.txt:49`), `STRATA_ENABLE_MOE_PROVIDER`
+  (`engine/cmake/backends/cuda.cmake:355`), `STRATA_GLIMMER_AVX2` (`engine/src/glimmer/CMakeLists.txt:223`).
+- Сдвиг якорей в `engine/CMakeLists.txt`, которые эбилд цитирует в комментариях (смысл не менялся):
+  `STRATA_ENABLE_SYCL :30` · `STRATA_ENABLE_CUDA :97` · `STRATA_HIP_GFX906 :103` ·
+  `STRATA_ENABLE_HIP :110` · `STRATA_AMD_COMMUNITY_TUNING :116` · `STRATA_Q6K_EXPERTS :166` ·
+  `STRATA_BUILD_CONVERSATION_TESTS :200` · `STRATA_WERROR :201` · `STRATA_NATIVE_EXPERTS :204` ·
+  `STRATA_OWN_CPU_QUANT :210` · `STRATA_WINDOW_MAX_T` (cache) `:128`, **список значений расширен до
+  128** (`:129-131`), правило `auto` — блок `:134-158` · `STRATA_BUILD_SPLIT :1283` ·
+  `STRATA_BUILD_LING32 :1291` · `STRATA_BUILD_HY4 :1298` · `STRATA_BUILD_INKLING` `:1368` /
+  `INKLING2` `:1369` · inkling HIP-подпроект `engine/src/inkling2/CMakeLists.txt:243`.
+- **Наши 26 `-DSTRATA_*` живы все** и раскладываются так (замер позиции C на реальном `cmake -C` +
+  мой перечёт эбилда): **19** — engine-пас (`strata-0.2.40.ebuild:630-711`; в
+  `engine_build/CMakeCache.txt` отсутствующих имён 0, расхождений значения 0), **6**
+  `STRATA_VISION_*` — **второй** CMake-пас `terminal/tools/vision` (`ebuild:812-845`, опции
+  `terminal/tools/vision/CMakeLists.txt:26-30`), **1** `STRATA_ISA_FLOOR` — только при
+  `USE=old-cpu` (`ebuild:737`; `vision/CMakeLists.txt:53`; у этой машины флаг выключен).
+  Статический `grep -o -- '-DSTRATA_'` по эбилду даёт 27 токенов, но один из них — комментарий про
+  `-DSTRATA_GGML_DIR` (`:156`): ggml-distfile в поставке нет, аргумент не передаётся.
+- `STRATA_HIP_WAVE32_KERNELS`: **дефолт OFF**, якорь сдвинулся `hip_backend.cmake:117` (0.2.32) →
+  `:145` (0.2.40), формулировка дословно та же («opt-in; OFF keeps upstream's kernels»), апстрим по
+  прежнему пишет «NOT yet proven bitwise equal on every card» (`:144`), цифры — только RDNA2.
+  Сосед `STRATA_HIP_WAVE32_GFX103` ON (`:152`) — это gfx103x, нас не касается. Валидированный список
+  arch не изменился (`hip_backend.cmake:13`: `gfx1100 gfx1103 gfx1151 gfx1201`). **A/B на gfx1100 не
+  сделан, бит-экзактность не доказана** → только отдельный USE и поштучный замер.
+
+### 10.3 Env-имена: единый счёт и что он говорит
+
+- Канон счёта (позиция A): уникальные **литералы** `"STRATA_*"` с `grep -o`,
+  `--exclude=tests --exclude=*_test* --exclude=*/test/*` (только `getenv(...)` считает хуже):
+  **2880** в 0.2.32 · **2926** на пине `4f07a6b1` · **3260** в 0.2.40 (к 0.2.32: **+385 / −5**).
+  Мой пересчёт того же метода по тем же деревьям (исключения заданы чуть иначе — только по имени файла,
+  без `*/test/*`) даёт **2841 → 3218**, то есть дельта та же (+377), а абсолютное число
+  метод-зависимо: в доке держим базис позиции A и не держим никаких номерных списков имён.
+- Пять «удалённых» имени — не движок: `STRATA_CI_CACHE`, `STRATA_PKG`, `STRATA_RESULTS`,
+  `STRATA_SRC` (были в `.github/**`) и `STRATA_SYCL_Q4LITE_EXE` (`terminal/tools/**`). Движковых
+  удалений — 0, переименований — 0.
+- «228 имён удалено» из прежних черновиков — **артефакт метода**, а не факт: чтение env переехало на
+  реестр `::strata::program::RuntimeConfig::value("STRATA_X")` (уникальных имён в этой форме:
+  **0 в 0.2.32 → 360 в 0.2.40**) плюс таблицы дефолтов (`engine/src/core/nv_defaults.cpp`, напр.
+  `:365 {"STRATA_SCORES_THREAD", "1"}`).
+- **Все прежние номерные списки env-имён и комментарии-якоря требуют перечитывания**: сдвиги вида
+  `:199→:201`, `:1060→:1283`, `:1145→:1368` (в `engine/CMakeLists.txt`) молча делают якорь
+  несуществующим или указывающим на другое. Ниже перечитаны заново только те якоря, которые здесь стоят.
+
+### 10.4 Дефолты движка на нашей карте (то, что раньше называли «24 gfx11-дефолта»)
+
+- Таблицы arch-дефолтов дискретного RDNA3 — `engine/include/strata/core/gfx11_extra.hpp`;
+  применяет их блок `engine/src/core/arch_defaults.cpp:391-445` при `!integrated` (`:397`) для
+  gfx1100.
+- **На 0.2.40 это 26 exact + 13 wmma = 39** переключателей, включённых по умолчанию на Linux
+  (в 0.2.32/пине было 24 + 12 = 36; формулировка «24 gfx11-дефолта» устарела дважды).
+  exact — `gfx11_extra.hpp:41-86` (26 безусловных + 1 только-Windows
+  `STRATA_VERIFY_ASYNC_LAUNCH`, `:40,:43`; новых к 0.2.40 два — `STRATA_ATTN_V3`, `STRATA_SELECT_LONG`);
+  wmma — `:96-116` (13; новый — `STRATA_PF_HCDOWN`, `:106`).
+- **`+9 parallel` применяются только при реальном `--batch` / `--slots ≥ 2`**
+  (`gfx11_extra.hpp:124-139`, ранний возврат `:127`). В `strata-iq3_s.json` ни `--batch`, ни
+  `--slots` нет ⇒ на этой машине девять parallel-ключей **не** применяются.
+- Вырубка: `STRATA_GFX11_DEFAULTS=0` — все наборы RDNA3 (`gfx11_extra.hpp:29`),
+  `STRATA_GFX11_WMMA_DEFAULTS=0` — только wmma-набор (`:35`). Лог-строки для сверки:
+  `arch_defaults.cpp:405` («%zu exact speed switches on by default»), `:420` («%zu matrix-core
+  prompt & MoE switches»), `:441` («exact parallel-request switches on for %d batch slots»).
+  Отдельный `STRATA_SPEC_COST` (`gfx11_extra.hpp:151-159`) ставится лишь при
+  `STRATA_Q4_OPT && STRATA_USE_HIP`, то есть в q4_lite-сборке, а не в нашей `flash_next`.
+- **Дефолт `STRATA_WATCHDOG_S` = 60 с**, а не 120:
+  `engine/src/program/generate.cpp:21678` (`watchdog_seconds(RuntimeConfig::value("STRATA_WATCHDOG_S"), 60, …)`),
+  `=0` выключает watchdog (комментарий `:21673`). В `~/.local/share/strata/install/strata-iq3_s.json`
+  блок env и сегодня ставит `"STRATA_WATCHDOG_S": "120"` ⇒ строка раздела 5.1.4 («в run-config
+  стоит 120») верна, но 120 — это **значение пользователя**, а не дефолт движка.
+
+### 10.5 Кандидаты на A/B под эту машину (RX 7900 XTX / gfx1100 / 24 ГиБ / ROCm 10.2 / znver4)
+
+**Каждая строка — находка по коду, не измерено на этой карте.** Включать по одному флагу,
+фиксировать ttft/decode и golden top-1/KL (список восьмерых прежних позиций жив, якоря перечитаны).
+
+| переключатель | якорь 0.2.40 | оговорка |
+|---|---|---|
+| `STRATA_KV_HOST_LAZY=1` | `engine/src/core/layer.cpp:759-762` | Linux-only |
+| `STRATA_KV_HOST_SHRINK=1` | `core/layer.cpp:1213-1216` | только вместе с lazy |
+| `STRATA_EVICT_VRAM_PAGE_CACHE=auto` | `engine/src/program/generate.cpp:16258,16264` | читается через `RuntimeConfig`, не `getenv` |
+| `STRATA_PREFIX_AUTO_CKPT=1` | `generate.cpp:31707` | мерить ttft (шум в первом токене) |
+| `STRATA_IQ3_SH9=1` | `engine/src/kernels/cuda/iq_kernels.cu:9020` | сдвиг bit — фиксировать golden |
+| `STRATA_KV_STREAM_FAST=1` | `engine/src/kernels/cuda/kv_stream.cu:262,272` | апстрим: «0-ULP bitwise exact» (`:262`) |
+| `STRATA_MTP_2TIER_VOCAB=1` | `engine/src/core/mtp.cpp:142-146`, использование `:1595`; «has no effect» без установленного подрепа vocab — `:1630` | единственный живой из MTP-блока на HIP |
+| `STRATA_HIP_MMVQ_IL=1` | `engine/src/kernels/cuda/native_mmvq.cu:6755,6924` | для IQ3 ожидается инертен |
+| **`STRATA_IQ3S_GATHER=0` (новый)** | `engine/src/quant/x86/dot_avx2.cpp:421-427` (гет `:425`) | дефолт = `caps().avx_vnni` (наш znver4 его даёт), апстрим: gather медленнее GPR-загрузок на Zen 2/3/4 (`:421-422`); это CPU-путь |
+| **`STRATA_IQ512_DOWN=1` (+`_MIN`) (новый)** | `engine/src/kernels/cpu/native_expert.cpp:991-995` | требует AVX-512 (`cpu_avx512_ok()` `:994`); `=1` заявлен bit-exact с ggml-cpu, `=2` — нет |
+| **`STRATA_MMVQ_WIDE_EXACT=1` (новый)** | `engine/src/kernels/cuda/native_mmvq.cu:2783-2784` (режимы `:2777-2781`) | bit-exact wide-MMVQ для Q4K/Q5K/Q6K/IQ4XS (актуально для UD-Q4_K_XL), дефолт выкл |
+| `-DSTRATA_HIP_WAVE32_KERNELS=ON` | `engine/cmake/hip_backend.cmake:145` | только с отдельным USE; см. 10.2 |
+
+### 10.6 Стоп-лист: что на этой карте даёт заведомо пустой или вредный замер
+
+- **`STRATA_RDNA23=1` / `STRATA_RDNA23_EXACT`** — флаги читаются в
+  `engine/include/strata/core/rdna23_opt.hpp:44`/`:52`, а гейт карты — `:85-91`:gfx1100 **и**
+  `multiProcessorCount ∈ {42,84}` **и** VRAM 18–22 ГиБ **и** имя с «7900 XT» без «7900 XTX».
+  У 7900 XTX (24 ГиБ) не проходят потолок VRAM и имя. Новое в 0.2.40 — карта `Rx7900Gre`
+  (`:94-99`, gfx1100, mp 40/80, 14–18 ГиБ, #10593): это **не** наша карта.
+- **Семья `STRATA_KQP_AMD_*` целиком**: мастер-гейты `STRATA_KQP_R9700`
+  (`engine/include/strata/core/kqp_amd.hpp:61-63` — gfx1201, ≥28 ГиБ, 64/32 CU) и `STRATA_KQP_STRIX`
+  (`:66-68` — gfx1151 integrated); сами флаги `:77-78`, `:106-108`. Для чужой карты сообщение
+  `… running stock path` печатается **только если пользователь явно запросил** `STRATA_KQP_R9700`
+  (`:127-133`).
+- **PP890 / MMVQ_WAVE_R / Q4S_RDNA2**: `STRATA_PP890_*` — gfx1103/gfx1150
+  (`terminal/data/settings-register.json:67671`), `STRATA_MMVQ_WAVE_R` — «wave64 GEMV on gfx906»
+  (`:54806`), `STRATA_Q4S_RDNA2_SDOT4` — RDNA2 gfx103x (`:73587`).
+- **MTP-трио и `STRATA_GDN_PIPE_T8` — CUDA-only, на HIP не компилируются**: гейт
+  `#if !defined(STRATA_USE_HIP) && !defined(STRATA_GPU_METAL) && defined(CUDART_VERSION)` —
+  `engine/src/core/mtp.cpp:149`, внутри `STRATA_MTP_DUAL_STREAM` `:152`,
+  `STRATA_MTP_FAST_PROB_SAMPLE` `:159`, `STRATA_MTP_COND_GRAPH` `:167`;
+  `STRATA_GDN_PIPE_T8` — `engine/src/kernels/cuda/verify_kernels.cu:2576` под
+  `#if !defined(__HIPCC__) && STRATA_VERIFY_MAX_T >= 8` (`:2569`, комментарий «opt-in, CUDA sm_80+» `:2571`).
+- **`STRATA_HIPBLASLT_TABLE=on` обязателен**: `terminal/strata_control/hipblaslt_tuning.py:29`
+  (`SWITCH`), `:34` (`AUTO_USES_TABLE = False`), `:37` (`AUTO_ARCHS = ("gfx1151","gfx1150","gfx1103")` —
+  **gfx1100 нет и в 0.2.32, и в 0.2.40**), правило отказа в `resolve()` `:253`; движковый сайт —
+  `engine/src/prefill/gemm.cu:543`, строка лога «hipBLASLt tuning enabled» — `gemm.cu:652`.
+- **`STRATA_PF_GEMM` из `/etc/environment` убирать**: движок ставит сам — он входит в wmma-набор
+  arch-дефолтов (`engine/include/strata/core/gfx11_extra.hpp:105 {"STRATA_PF_GEMM", "1"}`), а
+  читается в `engine/src/prefill/gemm.cu:1931` и `:2211` (там же условие `STRATA_PF_PAD` —
+  `prefill.cpp:1278`). Прежний якорь `prefill.cpp:1106` (раздел 5.1.4) в 0.2.40 относится к
+  `STRATA_PF_SWITCH_MIN_T` (`prefill.cpp:1111-1113`).
+- **`HSA_USERPTR_FOR_PAGED_MEM` недействителен на ROCm 10.2**: перечитано заново — в
+  `/usr/lib64/libhsa-runtime64.so.1.21.0` строк `HSA_USERPTR_FOR_PAGED_MEM` **0**, `HSA_ENABLE_SDMA` —
+  5. Апстрим при этом по-прежнему советует переменную (`docs/AMD_HIP.md:421,435,439`,
+  `docs/TROUBLESHOOTING.md:361`) — сообщения про R9700/ROCm 7.2 и RX 6800, не про нашу сборку.
+  Переменная до сих пор лежит в блоке env устаревшего run-config'а `strata-iq3_s.json` — удаления
+  из `/etc/environment` мало.
+- **Движок не перезатирает значения пользователя**: `set_default_env` возвращает, если переменная уже
+  стоит (`engine/src/program/generate.cpp:5601`), а `set_rdna23_env(name, val, user_was_set)`
+  выходит при `user_was_set` (`:5609-5610`) — потому и правдиво, что дефолты arch-таблиц «your value
+  is kept» (`arch_defaults.cpp:405`).
+
+### 10.7 Снято апстримом: `STRATA_QWEN4_ON_MAIN` (0.2.34) и прежний вывод про Qwen4
+
+- Флаг **удалён в 0.2.34**: в `terminal/strata_control/qwen4_family.py:65-67` имя оставлено только
+  как маркер (`QWEN4_ON_MAIN_ENV = "STRATA_QWEN4_ON_MAIN"`, «RETIRED (0.2.34): no code reads it any
+  more»); docstring `qwen4_on_main_enabled()` `:242` — «no switch sends a tier there
+  (STRATA_QWEN4_ON_MAIN is retired, 0.2.34)», а `main_route_default()` `:231` игнорирует прежние
+  аргументы fit/RAM/класс-карты. В `engine/**` дерева 0.2.40 совпадений по имени — **0** (в 0.2.32
+  сайты были в `terminal/setup.py`, `terminal/serve/qwen4_kind.py`, тестах).
+- `QWEN4_HIP_MAIN_CLASSES` `:224-228` включает `gfx1100` (`"gfx11": ("gfx1100","gfx1101","gfx1102","gfx1150","gfx1151")`, `:226`) ⇒ route на HIP всегда идёт на main-движок.
+- **Честная формулировка вместо прежней.** Прежний вывод «Qwen4-35B-A3B не стартует, потому что
+  эбилд не ставит shape-компонент `q4_lite`» к 0.2.40 **не активен**:route выбран по коду Control и
+  ведёт на main-движок, а shape-компоненты для этой модели больше не нужны. Что верно и сегодня:
+  наш эбилд по-прежнему ставит **один** компонент `engine` и shape-каталогов
+  `components/shapes/…` не создаёт; `USE=model-q4lite` по-прежнему даёт
+  `-DSTRATA_GEOMETRY=q4_lite` (`strata-0.2.40.ebuild:703`) и остаётся решением владельца (для
+  компилируемой геометрии, а не для маршрута). Единственный случай, где Control ещё смотрит на
+  q4-lite — сохранённый run-config, который сам называет `strata-q4-lite` (`saved_q4lite`, `:245-247`).
+- Раздел 5.1.3 («`USE=model-flashnext`/`model-q4lite`») потому и остаётся про геометрию сборки, а не
+  про «запустится ли Qwen4».
+
+### 10.8 Feed и обновления: что делает наш `disable-updater`
+
+- Патч `sci-misc/strata/files/strata-0.2.40-disable-updater.patch` обнуляет
+  `DEFAULT_FEED` (`terminal/strata_cli/update_cmd.py:36` → `DEFAULT_FEED = ""`) и
+  `endpoints` tauri-приложения (`app/desktop/src-tauri/tauri.conf.json:69` → `[]`).
+- Следствие шире, чем «нет самообновления приложения»: с пустым дефолтным фидом не работают и
+  feed-пути установки/докачки компонентов (движок, shape-движок, Control) —
+  `terminal/setup.py:10644`, `:12988`, `terminal/strata_cli/launch/runner.py:1606`, `:1789`.
+  **Новый движок = только пересборка пакета оверлея.**
+- Обход, если фид всё-таки нужен, — **не снятие патча**, а явный подписанный источник:
+  `STRATA_UPDATE_FEED=<URL>` (`update_cmd.py:37 ENV_FEED`; ключи доверия `update_keys.json` /
+  `STRATA_UPDATE_TRUSTED_KEYS`) либо `--feed` у `setup.py`/launch.
+
+### 10.9 Две строки в таблицу раздела 8 (актуальные блокеры 0.2.40)
+
+| # | Что непроверено / блокер | Кто проверяет | Первая команда (только владелец) |
+|---|---|---|---|
+| 10 | **`=sci-misc/strata-0.2.40` при `USE=desktop` падал на `unpack`** (замер позиции C): distfile v0.2.40 несёт битый `Cargo.lock` (`time-macros 0.2.33` с чексуммой 0.2.32 — `app/desktop/src-tauri/Cargo.lock:4264-4267`), `cargo vendor --locked` = rc=101. В рабочем дереве эбилд уже лечится также, как `9999`: попытка `--locked`, при отказе ewarn + повтор без него (`strata-0.2.40.ebuild:926-942`, порог «вендорилось >100 каталогов» `:943-946`; у `9999` — `:954-970`). Офлайн-путь требует строки в `SRC_URI`: фаза видит только зеркало `${T}/../distdir`, собираемое из `SRC_URI`, поэтому архив `strata-desktop-0.2.40-crates.tar.xz`, просто положенный в `DISTDIR`, фаза не находит | владелец | `ebuild merge`, затем `qlist sci-misc/strata \| grep components/engine` |
+| 11 | **Счётчик `tools/*.py` после merge** (ожидание для 0.2.40 — 50: 48 closure-имён + `chat.py` + `highlight.py`; у установленной сейчас сборки от пина `4f07a6b1` — 47) | владелец | `equery f sci-misc/strata \| grep -c '^/usr/lib64/strata/tools/.*[.]py$'` |
+
+### 10.10 Сверка раздела 5.1.4 (`/etc/environment`) по дереву 0.2.40
+
+Шесть оставленных тогда строк читает и сегодня; якоря перечитаны (слева — что писал раздел, справа —
+0.2.40):
+
+| строка | якорь 0.2.32-era в разделе | якорь 0.2.40 | вердикт |
+|---|---|---|---|
+| `STRATA_HIPBLASLT_TABLE=on` | `gemm.cu:289-350` | `gemm.cu:543` (чтение), `:652` (лог) | оставить — единственный способ на gfx1100 (10.6) |
+| `STRATA_PF_GEMM=1` | `prefill.cpp:1106` | `prefill.cpp:1111-1113` — это уже `STRATA_PF_SWITCH_MIN_T`; сам `PF_GEMM` читается `gemm.cu:1931`/`:2211` и ставится движком (`gfx11_extra.hpp:105`) | **убрать из `/etc/environment`** (избыточно) |
+| `STRATA_PF_SWITCH_MIN_T=4096` | `prefill.cpp:1018` | `prefill.cpp:1111-1113` (дефолт 0) | оставить |
+| `STRATA_SCORES_THREAD=1` | `qsa_scores_gfx1100_parity.cpp:130` | тот же номер; плюс таблица `nv_defaults.cpp:365` и комментарий `qsa_select.cu:4283` | оставить |
+| `STRATA_GDN_CHUNKED=1` | `prefill/kernels.cu:1323` | `prefill/kernels.cu:2081`, `:2093`, `:2625-2628` | оставить (opt-in на gfx11) |
+| `STRATA_IO_THREADS=32` | `platform/direct_file.cpp:64` | тот же номер; комментарий `:61` (Linux 16) | оставить |
+| `STRATA_WATCHDOG_S` (снята) | «в run-config 120» | дефолт движка **60 с** (`generate.cpp:21678`), run-config и сегодня `120` | держать в run-config, не в env |
+| `HSA_USERPTR_FOR_PAGED_MEM` (снята из env) | «мертва в ROCm 10.2» | подтверждено: 0 строк в `libhsa-runtime64.so.1.21.0`; **но** запись осталась в env-блоке `strata-iq3_s.json` | вычистить из run-config |
+
+### 10.11 Источники позиции D
+
+Деревья `Strata-0.2.40` / `Strata-0.2.32` / `Strata-4f07a6b1` (пути в шапке раздела), файлы пакета
+`sci-misc/strata/{strata-0.2.40,strata-9999}.ebuild`, `files/strata-0.2.40-*.patch` (в рабочем дереве
+— незакоммиченные правки позиции B, читались без правок), файловая система машины
+(`/usr/lib64/strata/components/**`, `~/.local/share/strata/components/**`,
+`~/.local/share/strata/install/strata-iq3_s.json`, `/usr/lib64/libhsa-runtime64.so.1.21.0`),
+артефакты линии: `.opencode/taskflow/ses_d5a24178bffeFTg5pJ3wG9A3Tc/scratch/facts/01-drift.md`
+(позиция A), `.opencode/taskflow/ses_d59e84b04ffem2coBFW5LLpabf/report/summary.md` +
+`scratch/raw/{dashd-0240.txt,cargo-vendor-evidence.md,required-use-matrix.txt}` (позиция C),
+`.opencode/taskflow/ses_d5a0aa255ffe2auPYBMbwHXZ6x/report/summary.md` (позиция B).

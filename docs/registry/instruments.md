@@ -194,16 +194,62 @@
   (rc=0, «vendored 525 crate sources»), а не только `bash -n`.
 - Границы: офлайн-путь через `strata-desktop-<PV>-crates.tar.xz` в DISTDIR битый lock НЕ лечит.
 
+## Инвентари дрейфа релиза: option/env/closure/-D (2026-12-24, линия STRATA-UPDATE-2)
+- Назначение: считать дельту двух деревьев релизов числами, а не «на глаз». Скрипты лежат в
+  scratch переиспользуемых позиций: `ses_d5a24178bffeFTg5pJ3wG9A3Tc/scratch/tools/`.
+- `optscan2.py` — имя → мультимножество (файл:строка, дефолт, док) по всем `CMakeLists.txt`/`*.cmake`
+  дерева; diff даёт «добавлено / удалено / дрейф дефолта» и вскрывает ЛОЖНЫЕ дрейфы (дубли `option()`
+  в подпроектах glimmer/dsv41/nemochonk: главный якорь не менялся).
+- `envcount2.sh` — метод B: уникальные литералы `"STRATA_*"` через `grep -o` с исключениями `tests`;
+  без `-o` счёт занижает; форму чтения надо учитывать (`getenv` vs `RuntimeConfig::value`: 0 → 360
+  имён в 0.2.34+), иначе дрейф выглядит как «228 удалённых».
+- `check_dashd.py` (до сборки) — каждый `-DSTRATA_*` из `src_configure` всё ещё cache-переменная
+  (`option()` или `set(... CACHE ...)`); `dashd_check.py` (после configure) — берёт реальные аргументы
+  `cmake -C …` из лога фазы и сверяет с `CMakeCache.txt` (нормализация yes/no↔ON/OFF, значения с
+  пробелами). Раскладка «26» по проходам: 19.engine + 6 vision + 1 условный (`old-cpu`).
+- `closure3.sh` — tools-closure пересчитывается импортом `tools/packaging/package_terminal.py` ИЗ ДЕРЕВА
+  и повтором его же формулы, а не по памяти; `livecheck.py` — ливность env-имени, форма чтения и
+  наличие в `settings-register.json`.
+- Граница: счётцы метод-зависимы (те же деревья: 2880/3260 против 2841/3218 при более грубых
+  исключениях) — в артефакте и доке держать один базис и явно указывать метод.
+
+## dry-run патчей: читать fuzz/offset, а не только rc (2026-12-24, STRATA-UPDATE-2)
+- Симптом: `patch --dry-run` даёт rc=0 без «Hunk failed», но печатает «succeeded at 4306 (offset 1629
+  lines)» / «with fuzz 2» — контекст съехал, guard-`grep` эбилда может перестать срабатывать.
+- Приём: `patch -p1 -d <дерево> --dry-run -F0` + `grep -E 'succeeded at|with fuzz|offset'` по выводу;
+  при любой находке — перегенерировать тела хунков по новому дереву (в шапке: якоря, чем сверялось).
+- Доказательство «апстрим не починился» БЕЗ распаковки 60 МБ: `tar -xzOf <distfile> <путь-в-архиве>` —
+  Читает ship-версию файла, нужную для guard-условий, которые проверяются до `eapply`.
+
+## ловушка фазы: DISTDIR внутри фазы = зеркало только из SRC_URI (2026-12-24)
+- Внутри фазы `${DISTDIR}` — зеркало `${T}/../distdir`, которое portage пересоздаёт на каждый вызов и
+  наполняет ТОЛЬКО файлами из `SRC_URI`. Опциональный crates-архив, просто положенный в настоящий
+  DISTDIR, фазой не виден → для офлайн-пути строка в `SRC_URI` обязательна.
+- Смена live-пина делает закешированный distfile невалидным против digest нового Manifest (размер и
+  хэш другие) — брать свежий архив или оверрайдить `DISTDIR` своим (жёсткие ссылки работают).
+  Проверка: `strata-9999.tar.gz` старого пина (55605649 B) против Manifest нового = провал digest.
+- Диагностика падающего в конце `unpack`: дорастить недостающее (vendor-дерево) и поставить маркер
+  `.unpacked`, чтобы доработать `prepare`/`configure` — способ получить доказательства, НЕ лечение
+  (лечение — в эбилде).
+
 ## Глоссарий терминов
 
 | term | def | v | touched | status | source |
 |---|---|--:|---|---|---|
-| STRATA_TAG_COMMIT | В наших ebuild-ах sci-misc/strata это sha ОБЪЕКТА аннотированной метки `refs/tags/v${PV}`, а не dereferenced-коммита (`refs/tags/v${PV}^{}`): 0.2.29 = `c9eea967…` при комите `3f72fa28…`, 0.2.32 = `cacff94d…` при комите `5b5df5c…`. Used for BUILD.json «source» and STRATA_COMMIT для desktop-стейджинга. | 1 | 2026-12-17 | active | ses_d82709529ffevMC46YSKmOyiNR |
-| ENGINE_PV | Версия движка из `project(strata VERSION …)` в `engine/CMakeLists.txt:13` (0.2.29 → 0.1.77, 0.2.32 → 0.1.81, пин 4f07a6b1 → 0.1.83); ebuild читает её динамически в `src_prepare`, из неё имя каталога компонента `0.<ENGINE_PV>-linux-x86_64-hip-rx7900`. | 1 | 2026-12-17 | active | ses_d82709529ffevMC46YSKmOyiNR |
-| tools-closure (closure-число tools) | ДВА разных знаменателя — не путать: (а) union-набор, который стейджит НАШ `src_install` (`INSTALLER_TOOLS|INSTALLER_SCRIPTS|setup_tool_imports|local_imports|TOOLS_SUBSET` из `tools/packaging/package_terminal.py`, имена резолвятся в `terminal/tools/<name>.py`, плюс `chat.py`+`highlight.py` по имени): v0.2.29 — 46 имён (48 `.py`), v0.2.32 и пин 4f07a6b1 — 47 имён (49 `.py`), merge пина 7db5058 поставил 47 `.py`; (б) подмножество, которое апстримовый `package_terminal.py` кладёт в СВОЙ архив: 43 (0.2.29) → 44 (0.2.32). Дельта релиза в обоих случаях +1 модуль (`qwen4_mtp_strata_rt`). Проверка после merge: `equery f sci-misc/strata | grep -c '^/usr/lib64/strata/tools/.*[.]py$'` сверять с closure СВОЕГО дерева (скрипт из эбилда), а не с памятными числами. | 3 | 2026-12-18 | active | ses_e0d927e2cffe77kiKigYfCq42H |
-| grep-guard wmma-патча | Условие применения wmma-bf16-патча в `src_prepare`: `use hip && grep -q "typedef __bf16 hb16 __attribute__((ext_vector_type(16)));" ${S}/engine/src/prefill/wmma_gemm.cu` — если upstream починит typedef, патч становится no-op, а не reject. | 1 | 2026-12-17 | active | ses_d82709529ffevMC46YSKmOyiNR |
-| strata-desktop-${MY_PV}-crates.tar.xz | Не DIST-строка `SRC_URI`, а опциональный файл DISTDIR: `src_unpack` вендорит краиты desktop'а из него (layout `cargo_home/gentoo`), иначе тянет 526 краитов по сети (ewarn в `unpack`). Сети требует ровно фаза `unpack`. | 1 | 2026-12-17 | active | ses_d7fa881adffeyMoEiwJxhCbVf2 |
+| STRATA_TAG_COMMIT | В наших ebuild-ах sci-misc/strata это sha ОБЪЕКТА аннотированной метки `refs/tags/v${PV}`, а не dereferenced-коммита (`refs/tags/v${PV}^{}`): 0.2.29 = `c9eea967…` при комите `3f72fa28…`, 0.2.32 = `cacff94d…` при комите `5b5df5c…`. Used for BUILD.json «source» and STRATA_COMMIT для desktop-стейджинга.  0.2.40 = `c4420c0d…` при комите `715c2c3b…`; для live-пина берётся Dereferenced-коммит (`715c2c3b…`), а не sha метки | 2 | 2026-12-24 | active | ses_d5a0aa255ffe2auPYBMbwHXZ6x |
+| ENGINE_PV | Версия движка из `project(strata VERSION …)` в `engine/CMakeLists.txt:13` (0.2.29 → 0.1.77, 0.2.32 → 0.1.81, пин 4f07a6b1 → 0.1.83); ebuild читает её динамически в `src_prepare`, из неё имя каталога компонента `0.<ENGINE_PV>-linux-x86_64-hip-rx7900`.  0.2.40 и пин 715c2c3b → **0.1.92**; релизный badge карточки v0.2.40 говорит 0.1.91 — расхождение, в эбилде/доках держим CMake-версию | 2 | 2026-12-24 | active | ses_d5a0aa255ffe2auPYBMbwHXZ6x |
+| tools-closure (closure-число tools) | ДВА разных знаменателя — не путать: (а) union-набор, который стейджит НАШ `src_install` (`INSTALLER_TOOLS|INSTALLER_SCRIPTS|setup_tool_imports|local_imports|TOOLS_SUBSET` из `tools/packaging/package_terminal.py`, имена резолвятся в `terminal/tools/<name>.py`, плюс `chat.py`+`highlight.py` по имени): v0.2.29 — 46 имён (48 `.py`), v0.2.32 и пин 4f07a6b1 — 47 имён (49 `.py`), merge пина 7db5058 поставил 47 `.py`; (б) подмножество, которое апстримовый `package_terminal.py` кладёт в СВОЙ архив: 43 (0.2.29) → 44 (0.2.32). Дельта релиза в обоих случаях +1 модуль (`qwen4_mtp_strata_rt`). Проверка после merge: `equery f sci-misc/strata | grep -c '^/usr/lib64/strata/tools/.*[.]py$'` сверять с closure СВОЕГО дерева (скрипт из эбилда), а не с памятными числами.  наш union на 0.2.40 = 48 имён (50 `.py`), `+nemochonk_tokenizer`, `INSTALLER_TOOLS` 11→12; на установленном пине 4f07a6b1 факт = 47 `.py` | 4 | 2026-12-24 | active | ses_d5a0aa255ffe2auPYBMbwHXZ6x |
+| grep-guard wmma-патча | Условие применения wmma-bf16-патча в `src_prepare`: `use hip && grep -q "typedef __bf16 hb16 __attribute__((ext_vector_type(16)));" ${S}/engine/src/prefill/wmma_gemm.cu` — если upstream починит typedef, патч становится no-op, а не reject.  на 0.2.40 guard подтверждён: в ship-версии из тарбола `typedef __bf16 hb16` сидит на `wmma_gemm.cu:508`, после `prepare` там `typedef short hb16` | 2 | 2026-12-24 | active | ses_d5a0aa255ffe2auPYBMbwHXZ6x |
+| strata-desktop-${MY_PV}-crates.tar.xz | Не DIST-строка `SRC_URI`, а опциональный файл DISTDIR: `src_unpack` вендорит краиты desktop'а из него (layout `cargo_home/gentoo`), иначе тянет 526 краитов по сети (ewarn в `unpack`). Сети требует ровно фаза `unpack`.  ВАЖНО: просто положить архив в DISTDIR мало — внутри фазы DISTDIR зеркалит только `SRC_URI`, нужна строка в `SRC_URI`; и сам архив не лечит битый `Cargo.lock` | 2 | 2026-12-24 | active | ses_d5a0aa255ffe2auPYBMbwHXZ6x |
 | ${ROCM_REQUIRED_USE} | Строится в `eclass/rocm.eclass` (`_rocm_set_globals`) как `|| ( amdgpu_targets_* )` по `ROCM_VERSION` установленного `dev-util/hip`; списки official/unofficial target'ов между репами различаются (у ::stuff 24, у ::gentoo 30, gfx1100 есть в обоих) — при проверке REQUIRED_USE подставляется вручную. | 1 | 2026-12-17 | active | ses_d7eb34738ffe2NLEBcC0PG3W0o |
 | PORTAGE_USERNAME / PORTAGE_GRPNAME | Штатные env portage (`portage/data.py`): имя пользователя/группы portage. Позволяют гонять `ebuild <phase>` обычным юзером без chown-провала (`prepare_build_dirs.py:521`). | 1 | 2026-12-17 | active | ses_d7eb34738ffe2NLEBcC0PG3W0o |
 | effective USE при `ebuild <путь>` | `ebuild` по абсолютному пути докидывает оверлей в PORTDIR_OVERLAY и берёт конфигурацию атома: `/etc/portage/package.use` сильнее глобального `USE` — переопределить USE env-переменной нельзя. | 1 | 2026-12-17 | active | ses_d7eb34738ffe2NLEBcC0PG3W0o |
 | BUILD_DIR / CMAKE_USE_DIR пакета strata | `cmake_src_prepare` ставит `CMAKE_USE_DIR=${S}/engine`, `BUILD_DIR=${S}/engine_build`; CMakeCache искать именно там, а не в `${S}_build`; второй CMake-пасс (картинковый ридер) — отдельный каталог. | 1 | 2026-12-17 | active | ses_d7eb34738ffe2NLEBcC0PG3W0o |
+| метод B счёта env-имён | Канонический инвентарь `STRATA_*` для дрейфа релизов: уникальные литералы `"STRATA_[A-Z0-9_]*"` в исходниках/`.cmake`/`.json`/`.sh` при исключениях `tests`/`*_test*`/`*/test/*`, извлечение `grep -o` (без `-o` счёт занижает). Базис метода B: 2880 (0.2.32) / 2926 (пин 4f07a6b1) / 3260 (0.2.40), реальных удалений 5. Счёт метод-зависим: более грубые исключения дают 2841/3218 — в доке держать один базис и называть метод. | 1 | 2026-12-24 | active | ses_d5a24178bffeFTg5pJ3wG9A3Tc |
+| RuntimeConfig-форма чтения env | Способ, которым Strata 0.2.34+ читает большинство `STRATA_*`: `::strata::program::RuntimeConfig::value("STRATA_X")` + таблицы дефолтов (`engine/src/core/nv_defaults.cpp`) и `settings-register.json`, а не `getenv`. Считается отдельно от getenv-сайтов: 0 уникальных имён в 0.2.32 → 360 в 0.2.40; из-за смешения форм раньше получился ложный «−228 имён». | 1 | 2026-12-24 | active | ses_d5a24178bffeFTg5pJ3wG9A3Tc |
+| lock-дрейф time-macros (v0.2.40 и пин) | `app/desktop/src-tauri/Cargo.lock` и в distfile v0.2.40, и в live-пине 715c2c3b содержит `time-macros version = "0.2.33"` с чексумой 0.2.32 (`7e689342…`) — следствие сплошного бампа версий апстримом. Строгий `cargo vendor --locked` отказывает rc=101 и `emerge` умирает в `unpack`; в обоих эбилдах retry без `--locked` (cargo даунгрейдит в `${S}`, вендорит 525 каталогов, `cargo metadata --offline --locked` потом rc=0). | 1 | 2026-12-24 | active | ses_d59e84b04ffem2coBFW5LLpabf |
+| staged DISTDIR внутри фазы ebuild | Внутри фазы `${DISTDIR}` — зеркало `${T}/../distdir` (`PORTAGE_TMPDIR/portage/<cat>/<pf>/distdir`), пересоздаваемое на каждый вызов и содержащее только файлы из `SRC_URI`. Опциональный артефакт (напр. `strata-desktop-<PV>-crates.tar.xz`), не помянутый в `SRC_URI`, фазой не виден. | 1 | 2026-12-24 | active | ses_d59e84b04ffem2coBFW5LLpabf |
+| раскладка «26 `-DSTRATA_*`» по проходам | 26 имён из `src_configure`/`strata_vision_build` лежат в трёх местах: 19 — engine-пас (`engine_build/CMakeCache.txt`), 6 — `STRATA_VISION_*` второго CMake-паса `terminal/tools/vision` (отдельный build-каталог), 1 — `STRATA_ISA_FLOOR` только при `USE=old-cpu`. Сверять кэш по каждому пассу, иначе «недостающие» — ложняк. | 1 | 2026-12-24 | active | ses_d59e84b04ffem2coBFW5LLpabf |
+| STRATA_QWEN4_ON_MAIN (removed) | Переключатель маршрута `.strata`-тиров на главный движок; СНЯТ апстримом в 0.2.34 (`terminal/strata_control/qwen4_family.py:65-67` — «retired, no code reads it»), `QWEN4_HIP_MAIN_CLASSES` (`:224-228`) содержит gfx1100 ⇒ вывод «Qwen4 не стартует, надо ставить shape-компонент q4_lite» к 0.2.40 не применять. | 1 | 2026-12-24 | active | ses_d5a24178bffeFTg5pJ3wG9A3Tc |
+| AUTO_ARCHS (hipBLASLt table) | Список архитектур, для которых launcher сам включает упакованную hipBLASLt-таблицу: `terminal/strata_control/hipblaslt_tuning.py:37 = ("gfx1151","gfx1150","gfx1103")`. gfx1100 отсутствует ⇒ `STRATA_HIPBLASLT_TABLE=on` обязателен и в 0.2.40. | 1 | 2026-12-24 | active | ses_d5a24178bffeFTg5pJ3wG9A3Tc |
+| RDNA23-гейт (rdna23_opt.hpp) | Runtime-guard opt-in путей RDNA2/3: `engine/include/strata/core/rdna23_opt.hpp:85-91` требует gfx1100 + multiprocessors ∈ {42,84} + VRAM 18–22 GiB + имя с «7900 XT» БЕЗ «7900 XTX» ⇒ наши 7900 XTX 24 GiB отсекаются; в 0.2.40 добавлена карта Rx7900Gre (`:94-99`) — тоже не наша. | 1 | 2026-12-24 | active | ses_d5a24178bffeFTg5pJ3wG9A3Tc |
