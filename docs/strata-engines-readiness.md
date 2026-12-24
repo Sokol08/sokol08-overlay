@@ -31,7 +31,11 @@ Read-only дизайн-нота. Дата: 2026-12-11. Изменение фай
   (тег v0.2.40 = `c4420c0d…`, за меткой коммит `715c2c3b…`, ENGINE_PV **0.1.92**; тот же sha был пином
   `9999` до `69a0eec` и больше к `9999` отношения не имеет — (д.8))
 - `PIN` = `.opencode/taskflow/ses_d7d4b3cf8ffe1FeUw5eb63OS4R/scratch/trees/Strata-4f07a6b1/`
-  (бывший live-пин, ENGINE_PV 0.1.83) и `…/scratch/trees/Strata-0.2.32/` (ENGINE_PV 0.1.81)
+  (бывший live-пин, ENGINE_PV 0.1.83) и `…/scratch/trees/Strata-0.2.32/` (ENGINE_PV 0.1.81).
+  **Чистка 2026-12-24**: тяжёлые распаковки (`trees/`, `distfiles/`, cargo-кэш) удалены по
+  решению владельца; ярлыки `T40`/`PIN`/`REL32` остаются именами замеров — сами замеры
+  (`facts/`, `raw/`, `logs/`) на месте, а дерево `0.2.40` восстановимо из
+  `~/.cache/strata-distfiles/strata-0.2.40.tar.gz`
 - **[live-ebuild]** дерево live-замера в оверлей не распаковано: это клон HEAD `main` позиции E в её
   `scratch/` (`phases.log`, `logs/cargo-vendor*.log`, `clone-main.log`) плюс raw-`engine/CMakeLists.txt`
   HEAD `main` (curl, 2026-12-24). Локального дерева `main` нет ⇒ якорей «файл:строка в live-дереве»

@@ -753,7 +753,12 @@ emerge -av sci-misc/strata         # equery/portageq покажут pf4public 99
 прочитан каждый якорь раздела**: `Strata-0.2.40`
 (`.opencode/taskflow/ses_d5eb88f78ffeJRgJs5pe8zV57A/scratch/wave2/trees/Strata-0.2.40`), база
 сравнения `Strata-0.2.32` и прежний пин `Strata-4f07a6b1`
-(`.opencode/taskflow/ses_d7d4b3cf8ffe1FeUw5eb63OS4R/scratch/trees/`). Мои сырые замеры:
+(`.opencode/taskflow/ses_d7d4b3cf8ffe1FeUw5eb63OS4R/scratch/trees/`). **Чистка 2026-12-24**
+(решение владельца, освобождено ~2 ГБ): распакованные деревья удалены, текстовые замеры и логи
+на месте; дерево `0.2.40` при потребности переразобрать из дист-архива
+`~/.cache/strata-distfiles/strata-0.2.40.tar.gz` (60 942 747 Б, sha512 `b917ee97…`, сверен с
+`Manifest`; `tar -xzOf <архив> <путь>` читает файл не распаковывая — приём в
+`docs/registry/instruments.md`). Мои сырые замеры:
 `.opencode/taskflow/ses_d59c8560effen5QrtqC9LVg9IP/scratch/raw/anchors*.txt`.
 
 ### 10.1 Версионный фундамент и что реально стоит на машине
