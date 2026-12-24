@@ -13,25 +13,29 @@
 # strata-0.2.28.ebuild on purpose: one fix made there has to show up here, so the two
 # files are kept readable as a diff. Every difference is live machinery, and each one
 # is documented where it stands:
-#   - LIVE SOURCE: the source is a pinned snapshot of HEAD (STRATA_LIVE_PIN), not a tag
-#     tarball and not git-r3 - see the comment over SRC_URI;
+#   - LIVE SOURCE: git-r3 cloning ${REPO} and building the tip of EGIT_BRANCH="main" at
+#     merge time - no tag tarball, no snapshot distfile, and no commit pin of any kind
+#     (the owner decided that no EGIT_COMMIT escape hatch exists); see the EGIT_* block;
 #   - KEYWORDS="": a moving tree is not a tested release, see its own comment;
-#   - S= names the root folder the snapshot archive really contains - measured on this
-#     box, see the comment over S;
+#   - no S= at all: git-r3 checks the clone out into ${WORKDIR}/${P}, which is already
+#     Portage's default S, see the comment where SRC_URI used to stand;
 #   - PATCH_PV: files/ keeps the two patches under release names (0.2.40 since the bump),
 #     and the live
 #     ebuild asks for exactly those names, see PATCH_PV;
-#   - STRATA_LIVE_PIN takes the place of 0.2.28's tag-commit variable in all three
-#     places that used it, so the live commit is recorded in the component's BUILD.json
-#     "source", in package_engine's --build-id, and in STRATA_COMMIT/COMMIT of the
-#     desktop Control staging.
+#   - the commit that 0.2.28 names from its tag is measured from the clone here:
+#     strata_tree_commit() runs `git -C ${S} rev-parse HEAD`, and feeds the same three
+#     places - the component's BUILD.json "source", package_engine's --build-id, and
+#     STRATA_COMMIT/COMMIT of the desktop Control staging.
 # Comments that state a 0.2.28 fact (a file:line of that tree, the 526 packages of its
-# Cargo.lock) describe the release this machinery was derived from. The pin above is a
-# release line: the pin is exactly the commit refs/tags/v0.2.40^{} (git ls-remote read
-# 2026-12-23, so this ebuild and strata-0.2.40.ebuild build ONE and the same tree), so every fact below that claims
-# to hold "at this pin" was re-read on that tree, not inherited. What
-# protects them if a later pin drifts: the grep guard of the wmma patch makes it a no-op
-# once upstream fixes the typedef, src_configure re-reads ENGINE_PV from the tree, and
+# Cargo.lock) describe the release this machinery was derived from. A live ebuild has no
+# tree of its own to describe, so a fact below says where it was measured: the live tree
+# was last re-read against main's tip b931c30634583e5db46bb8ef95433b13d588c249
+# (2026-12-24), which is NEWER than the v0.2.40 tag
+# (715c2c3b1d19d4b87b1a930e20a3286d25765d11) that strata-0.2.40.ebuild builds - so this
+# file and that one no longer describe one and the same tree, and a number quoted from
+# the tag is a fact about the tag, not a promise about the tree being merged. What
+# protects them while main drifts: the grep guard of the wmma patch makes it a no-op
+# once upstream fixes the typedef, src_prepare re-reads ENGINE_PV from the tree, and
 # PATCHES is deliberately NOT guarded, so a stale updater-feed patch fails the merge with
 # a patch reject instead of building an unpatched live tree.
 # This ebuild is the merge of two lineages on purpose:
@@ -43,41 +47,50 @@
 # below; the flags of both lineages stay compatible (see "USE FLAGS").
 #
 #
-# PIN 715c2c3b1d19d4b87b1a930e20a3286d25765d11 - the commit refs/tags/v0.2.40^{} resolves
-# to (git ls-remote read 2026-12-23, released 2026-12-23T02:47Z). This pin IS the v0.2.40
-# tree: strata-0.2.40.ebuild and this file build the same sources, they differ only in the
-# DISTFILE name and in the folder inside the archive. ENGINE_PV is 0.1.92 here
-# (engine/CMakeLists.txt:13; 0.1.83 at the pin this line replaces, 0.1.81 in v0.2.32); the
-# option(STRATA_*) inventory moved from 52 unique names in v0.2.32 to 63 here (11 added,
-# none removed: Metal/glimmer/dsv41/nemochonk switches plus STRATA_CPU_OPT_ZNVER3 and
-# STRATA_HIP_PP890_GFX1103 - not one of them reaches a gfx1100 HIP build), so all 26
-# -DSTRATA_* this ebuild really passes are still declared at the
-# pin - matched name by name against the tree, not inherited from the release; the tools
-# closure of package_terminal.py is 48 unique names (+ chat.py + highlight.py = 50 .py,
-# every closure entry resolving to a real file under terminal/tools; one new name against
-# 0.2.32: nemochonk_tokenizer), with
-# INSTALLER_TOOLS / INSTALLER_SCRIPTS / setup_tool_imports / local_imports /
-# TOOLS_SUBSET / ROOT / REPO all still present; terminal/bin/strata and
-# strata_cli.version() (terminal/strata_cli/__init__.py:18, which reads the VERSION file
-# src_install writes) are unchanged; engine/third_party/ggml/VERSION.txt still pins
-# 3cf03257f219afbe7334045ff7c6a06ac68c627d and terminal/requirements.txt is byte-identical
-# to v0.2.32's; app/desktop/src-tauri/Cargo.lock still holds 526 packages (tauri 2.12.4),
-# so the "526 in ${MY_PV}" of the src_unpack ewarn is not stale (re-read 2026-12-24: 526
-# [[package]] entries, tauri 2.12.4 at Cargo.lock :3846-3847; this lock differs from the
-# 0.2.32 one by 4 lines only). Both patches apply clean at this pin - they were regenerated
-# for 0.2.40 and "patch -p1 --dry-run -F0" over the unpacked tree returns rc=0 with every
-# hunk on its own anchor, no fuzz and no offset (checked 2026-12-24; that tree is this pin's
-# tree), so PATCH_PV below stays on the release names - which are the 0.2.40 ones now.
-# The wmma grep guard still fires at this pin: wmma_gemm.cu:508 keeps "typedef __bf16 hb16
-# ...", upstream has NOT fixed the defect, so the patch still does real work. The same 5 of
-# the 7 bf16 WMMA typedefs in the tree are patched, only the line numbers moved with the
-# release (at this pin: wmma_gemm.cu:89,508; kernels.cu:4309; hip_unsloth_wmma.hpp:172,
-# 189) and the two
-# that are left alone stay left alone (hip_unsloth_wmma.hpp:207 - the #else stub whose
-# mma() traps, engine/sycl/src/prefill/kernels.dp.cpp:2216 - the SYCL copy). New at this
-# pin, and not a target either: kernels.cu:4092 "typedef __bf16 um_b8" of the gfx1201
-# wave32 path, inside its own #if defined(__GFX12__) block at :4095 - this box is gfx1100.
-# Nothing at this pin broke the ebuild, so no hardcode was re-fitted.
+# WHAT WAS RE-READ ON THE LIVE TREE - main's tip
+# b931c30634583e5db46bb8ef95433b13d588c249 (git ls-remote: HEAD -> refs/heads/main, read
+# 2026-12-24; that commit is dated 2026-12-23T20:05+01:00, "integration: align glimmer
+# vision and nemochonk metal tree with verified 0.2.41 build"). main is AHEAD of
+# refs/tags/v0.2.40^{} = 715c2c3b1d19d4b87b1a930e20a3286d25765d11, the tree of
+# strata-0.2.40.ebuild, so the two ebuilds of this package really do build different
+# trees now, and every number below is a measurement of main, not of the tag.
+# ENGINE_PV is 0.1.93 in that tree (engine/CMakeLists.txt:13; 0.1.92 at v0.2.40, 0.1.81 at
+# v0.2.32) - src_prepare re-reads it from ${S} whatever main says, so the number here only
+# states where the claim was checked. The option(STRATA_*) inventory under engine/ measured
+# there is 53 unique names (grep -ho 'option(STRATA_[A-Z0-9_]*' over engine/, sort -u; the
+# older note in this file counted 63 with a wider grep over more than engine/, so do not
+# read those two numbers as a delta of 10). What actually matters was checked name by
+# name: all 26 -DSTRATA_* tokens this ebuild really passes (the grep excludes the comment
+# that only names -DSTRATA_GGML_DIR in prose) are declared in that tree - 20 of them in
+# engine/ (option()/set()), the rest in the vision project of terminal/tools/vision; the
+# 0.2.28 facts about absent MMQ switches and about there being no system-ggml switch were
+# not re-checked on main because this ebuild passes no such -D.
+# The desktop side still matches the ebuild there: app/desktop/src-tauri/Cargo.lock holds
+# 526 [[package]] entries with tauri 2.12.4 at :3846-3847, so the "526 in ${MY_PV}" ewarn
+# of src_unpack is not stale (re-read 2026-12-24); engine/third_party/ggml/VERSION.txt
+# still pins 3cf03257f219afbe7334045ff7c6a06ac68c627d, so the vendored ggml is unchanged;
+# and the Control staging still finds its upstream constants - running the clone's own
+# tools/packaging/package_terminal.py at that tip resolves PAYLOAD (10 items) and
+# TOOLS_SUBSET (3) without a single missing file, add_installer/build_commit are still
+# there and _source_version() reports 0.1.93. The clone has no .gitmodules (hence
+# EGIT_SUBMODULES=() is a defence, not a fix).
+# Both patches apply on that tip: `patch -p1 -d <the b931c306 clone> --dry-run -F0` gives
+# rc=0 for files/strata-0.2.40-disable-updater.patch (terminal/strata_cli/update_cmd.py,
+# app/desktop/src-tauri/tauri.conf.json) and for ...-wmma-bf16.patch
+# (engine/src/prefill/wmma_gemm.cu, engine/src/prefill/kernels.cu,
+# engine/include/strata/kernels/hip_unsloth_wmma.hpp), printing only the "checking file"
+# lines: GNU patch names a hunk that moved ("succeeded at", "with fuzz", "offset") and
+# none of that appears, so every hunk is on its own anchor and PATCH_PV stays on the
+# release (0.2.40) names. Re-check this pairing whenever main moves - a live branch gives
+# no notice (measured 2026-12-24; the -F0 flag was used exactly so that a fuzz-free fit is
+# the thing being asserted).
+# The wmma grep guard still fires at that tip: wmma_gemm.cu:508 keeps "typedef __bf16
+# hb16 __attribute__((ext_vector_type(16)));", upstream has NOT fixed the defect, so the
+# patch still does real work; the same 5 typedef sites the patch touches are still in the
+# tree, and the two it deliberately leaves alone are still left alone
+# (hip_unsloth_wmma.hpp - the #else stub whose mma() traps, and the SYCL copy in
+# engine/sycl/src/prefill/kernels.dp.cpp).
+# Nothing at that tip broke the ebuild, so no hardcode was re-fitted.
 #
 #
 # STRATA_COMPONENT_CLASSES=engine   # stub, inert on purpose: this package builds ONE class
@@ -128,7 +141,8 @@
 # WHAT CHANGED IN 0.2.16+, verified in the v0.2.28 tree (/tmp/opencode/strata-028) and
 # NOT in the old 0.2.15 names this ebuild used to carry:
 #   - The engine's CMake project is engine/CMakeLists.txt (project(strata VERSION
-#     0.1.92 at this pin, 0.1.83 at the previous pin, 0.1.81 in v0.2.32), cmake_minimum_required
+#     0.1.93 at main's tip b931c306 (measured 2026-12-24), 0.1.92 at v0.2.40, 0.1.81 in
+#     v0.2.32), cmake_minimum_required
 #     3.24); the repo root has no CMakeLists.txt
 #     at all, the terminal moved to terminal/, so CMAKE_USE_DIR is set in src_prepare.
 #   - llama.cpp's MMQ prompt kernels are GONE from the tree: engine/CMakeLists.txt:108
@@ -213,9 +227,9 @@
 # RUST_MIN_VER below) and the host UI is npm - the host UI has no offline mode, so
 # desktop? ( build-online ) and RESTRICT's network-sandbox pair is what allows the fetch.
 #
-# CRATES ARE NOT OFFLINE-READY FOR 0.2.28 - READ BEFORE ADDING A SRC_URI LINE.
+# CRATES ARE NOT OFFLINE-READY - READ BEFORE ADDING A SRC_URI LINE.
 # app/desktop/src-tauri/Cargo.lock of 0.2.28 has 526 packages (tauri 2.12.4; re-read at
-# this pin on 2026-12-17: still 526, still tauri 2.12.4) and Cargo.toml sets
+# main's tip b931c306 on 2026-12-24: still 526, still tauri 2.12.4) and Cargo.toml sets
 # rust-version = "1.77"; ::pf4public ships the crates of its builds as
 # one vendor archive in a GitHub release of ITS overlay, folder strata/<old PV>. That
 # archive does not exist for 0.2.28 (checked 2026-12-05 with curl -I, HEAD only:
@@ -231,13 +245,14 @@
 # eclass refuses it for a versioned PV). Everything after "NOT VERIFIED" in this ebuild is
 # exactly that: nothing was compiled, no ebuild phase was run.
 #
-# 9999 IS NOT DIFFERENT HERE. ::pf4public publishes no crate archive for a live tree,
-# and the file this ebuild would use is named after ${MY_PV} of a live PV, i.e.
-# strata-desktop-9999-crates.tar.xz in DISTDIR. The pin freezes the tree, so the recipe
-# in src_unpack applies to that name too (it vendors THIS pin's Cargo.lock). Until that
-# file exists, 9999 vendors the pin's Cargo.lock at build time over the network -
-# allowed because REQUIRED_USE puts desktop? ( build-online ), which takes
-# network-sandbox out of RESTRICT.
+# 9999 IS NOT DIFFERENT HERE, and for a live branch it cannot be: ::pf4public publishes no
+# crate archive for a live tree, and the file this ebuild would use is named after
+# ${MY_PV} of a live PV, i.e. strata-desktop-9999-crates.tar.xz in DISTDIR. Such a file
+# would freeze the CRATES of one merge only - the tree would still move under it - so it
+# buys less for 9999 than for a release. Nobody has generated it. Until it exists, 9999
+# vendors whatever Cargo.lock main carries at build time over the network; the unpack
+# phase is networked anyway because git-r3 puts `live` in PROPERTIES (see the EGIT_*
+# comment), so this does not need build-online, unlike the npm fetch of src_compile.
 
 EAPI=8
 
@@ -248,42 +263,65 @@ MY_PV="${PV%%-r*}"	# patch and launcher file names must not follow a -rN bump
 # files/strata-0.2.40-disable-updater.patch and files/strata-0.2.40-wmma-bf16.patch -
 # the same pair the 0.2.40 release ebuild uses, so release and live stay on one patch.
 # The 0.2.28/0.2.29/0.2.32 copies under files/ were left untouched as history. Both 0.2.40
-# files
-# apply to this pin ("patch -p1 --dry-run" over the snapshot tree, silent, exit 0, checked
-# 2026-12-17). This is the one place where 9999 does NOT follow
-# ${PV} (PV is 9999); it is a documented deviation, not an oversight. If a future pin
-# drifts away from them, rebase into files/strata-9999-disable-updater.patch (and
-# friends) and set PATCH_PV="${PV}" here.
+# files apply to the live tree as it stands: `patch -p1 -d <clone of main> --dry-run -F0`
+# against b931c30634583e5db46bb8ef95433b13d588c249 (measured 2026-12-24, against the live
+# branch itself, not against the v0.2.40 tree) returns rc=0 and prints only the
+# "checking file" lines - no "succeeded at", no "with fuzz", no "offset" - i.e. every
+# hunk of both patches still sits on its own anchor, with -F0 allowing no fuzz at all.
+# This is still the one place where 9999 does NOT follow ${PV} (PV is 9999); it is a
+# documented deviation, not an oversight. A live branch drifts, so this pairing has an
+# expiry date: when a hunk stops landing, rebase the body onto that tree, put the result
+# under files/strata-9999-disable-updater.patch (and friends - the AUX entries in the
+# Manifest appear by themselves), set PATCH_PV="${PV}" here, and write in the header of
+# the new file which commit it was rebased against and where its anchors were re-read.
+# No fuzz tolerance is added to the ebuild either way: a patch that no longer matches is
+# evidence that the live tree moved, not something to paper over.
 PATCH_PV="0.2.40"
 
 REPO="https://github.com/Niko1221/Strata"
 
-# STRATA_LIVE_PIN: the commit HEAD pointed at when this ebuild was written - this is
-# the live source, and the ONLY thing that says which tree gets built. How to bump it:
-#   git ls-remote https://github.com/Niko1221/Strata refs/tags/v0.2.40        # c4420c0d60253c891ad3d13ab69b87800eade227, read 2026-12-23
-#   git ls-remote https://github.com/Niko1221/Strata 'refs/tags/v0.2.40^{}'       # 715c2c3b1d19d4b87b1a930e20a3286d25765d11
-#    <- the sha goes below: it must be the DEREFERENCED COMMIT, not the annotated tag object
-#    (a tag object has no tree, the archive of it would not unpack). The live pin follows the
-#    release line, so 9999 right now equals the v0.2.40 sources; sci-misc/strata-0.2.40 keeps
-#    refs/tags/v0.2.40's own tag sha instead (STRATA_TAG_COMMIT there).
-# then replace the sha below and re-create the Manifest, because the source distfile
-# strata-9999.tar.gz is that commit's snapshot and its hash changes with it. Fetch that
-# snapshot as the DISTFILE first, then re-create the Manifest:
-#   curl -fL -o /tmp/opencode/distfiles/strata-9999.tar.gz \
-#     https://github.com/Niko1221/Strata/archive/"$NEW_SHA".tar.gz
-#   DISTDIR=/tmp/opencode/distfiles PORTAGE_TMPDIR=/tmp/opencode/portage-tmp \
-#   PORTAGE_USERNAME=sokol08 PORTAGE_GRPNAME=sokol08 \
-#   ebuild --force /home/sokol08/IdeaProjects/sokol08-overlay/sci-misc/strata/strata-9999.ebuild manifest
-#   (the overrides are needed on this box: /var/cache/distfiles is root:portage and no
-#    password sudo exists, and without PORTAGE_TMPDIR + PORTAGE_USERNAME/GRPNAME the
-#    prepare_build_dirs chown(.../distdir, gid=250) kills the phase. The Manifest hashes
-#    do not depend on which DISTDIR the archive was read from.)
-# Nothing else follows the pin by hand: S= is computed from it, and so are the commit
-# marker of BUILD.json "source" / --build-id and STRATA_COMMIT of the desktop Control.
-# The snapshot archive has no .git either, so upstream's packaging would report the
-# build commit as unknown - STRATA_COMMIT below hands it to the Control staging and
-# BUILD.json records it in "source".
-STRATA_LIVE_PIN="715c2c3b1d19d4b87b1a930e20a3286d25765d11"
+# LIVE SOURCE: git-r3 against main.
+#   EGIT_REPO_URI  - the repository as a git URL (the .git the web UI hides). REPO above
+#                    is the same location, only without the suffix.
+#   EGIT_BRANCH    - main. Checked, not assumed: `git ls-remote --symref
+#                    https://github.com/Niko1221/Strata HEAD` printed
+#                    "ref: refs/heads/main	HEAD" with the sha line
+#                    b931c30634583e5db46bb8ef95433b13d588c249 (measured 2026-12-24), i.e. the
+#                    repository's HEAD really is main. Naming the branch keeps this ebuild on
+#                    the development line if upstream ever flips the default branch.
+#   EGIT_SUBMODULES=() - the tree has no .gitmodules (checked in a clone of b931c306), and
+#                    git-r3 reads an UNSET list as "all submodules": the empty list pins
+#                    the clone to none, so a submodule that appears on main later cannot
+#                    start pulling third-party code that no phase of this ebuild builds.
+#   EGIT_CLONE_TYPE is deliberately NOT set: the eclass already defaults to "single"
+#                    (only the requested branch), which is all this build needs, and that
+#                    variable is a make.conf knob, not an ebuild's. EGIT_MIN_CLONE_TYPE
+#                    stays at the eclass default "shallow": nothing here reads history -
+#                    strata_tree_commit() only ever asks for HEAD.
+#   PROPERTIES: git-r3 adds `live` to PROPERTIES by itself (the eclass line
+#                    PROPERTIES+=" live"), which is exactly the switch Portage uses to open
+#                    the network in the unpack phase - so this file does not repeat it, and
+#                    RESTRICT below is not asked to cover the clone either.
+#   BDEPEND: git-r3's own BDEPEND line (">=dev-vcs/git-1.8.2.1[curl]") is plain, so the
+#                    BDEPEND= assignment further down overwrites it; dev-vcs/git[curl] is
+#                    therefore restated there (no slot: dev-vcs/git is unsotted, this box
+#                    runs git 2.98.0 with USE=curl, which an https clone needs).
+# NO EGIT_COMMIT, NO EGIT_TAG, no strata_LIVE_* override, no pin variable of any kind:
+# the owner decided the escape hatch is NOT to exist. The tree this ebuild builds is
+# whatever refs/heads/main points at when the merge runs.
+# What that costs, stated honestly (the old snapshot distfile used to claim the opposite):
+# the package Manifest says nothing about the tree - 9999 has no source DISTFILE - so a
+# merge is NOT reproducible on another box and nothing but the ebuild log pins what was
+# built. The record of one merge is the commit read back from the clone
+# (strata_tree_commit) into BUILD.json "source", into package_engine's --build-id and
+# into the Control's COMMIT file. This file was checked against main's tip
+# b931c30634583e5db46bb8ef95433b13d588c249 on 2026-12-24; a later merge can build a tree
+# this file has never seen, and then the guards named in the header (the unguarded
+# PATCHES, the wmma grep guard, the re-read ENGINE_PV, the closure checks in
+# strata_stage_control) are what makes such a merge fail loudly instead of quietly.
+EGIT_REPO_URI="${REPO}.git"
+EGIT_BRANCH="main"
+EGIT_SUBMODULES=()
 
 # The ROCm of this box: dev-util/hip-10.2.0-r1 (SLOT 0/10.2), hipBLAS/hipBLAS-common/
 # hipBLASLt/rocBLAS 10.2.0, all installed under /usr and NOT under /opt/rocm. The rocm
@@ -303,42 +341,41 @@ RUST_MIN_VER="1.77"
 
 PYTHON_COMPAT=( python3_{11..15} )
 
-inherit cargo cmake cuda desktop flag-o-matic linux-info python-any-r1 rocm xdg-utils
+inherit cargo cmake cuda desktop flag-o-matic git-r3 linux-info python-any-r1 rocm xdg-utils
 
-# No KEYWORDS for a live ebuild (Gentoo policy, and the honest answer here): 9999 is a
-# snapshot of HEAD, and the 0.2.28 comment "an amd64 KEYWORDS would claim a stability
+# No KEYWORDS for a live ebuild (Gentoo policy, and the honest answer here): 9999 clones
+# the tip of main, and the 0.2.28 comment "an amd64 KEYWORDS would claim a stability
 # the package is not tested for" applies more so to a moving tree. An ebuild with an
 # empty KEYWORDS is only installable through an explicit acceptance, which this box
 # already has: /etc/portage/package.accept_keywords/ml carries "sci-misc/strata **",
 # covering the atom in this repository (ACCEPT_KEYWORDS="~amd64" in make.conf alone
 # would not accept a keyword-less live ebuild).
-KEYWORDS=""
 
-# LIVE SOURCE: a pinned snapshot of HEAD, one 50 MB archive, no git-r3. Four reasons,
-# in the order they mattered on this box: (a) the overlay is built with
-# use-manifests=strict, so the source needs a Manifest entry - git-r3 gives none, while
-# a snapshot archive is a DISTFILE with a hash (BLAKE2B/SHA512), which also means a HEAD
-# that moved since the pin fails the fetch loudly instead of silently building a
-# different tree (that is what reproducibility on a single box needs); (b) no extra
-# third-party distfile is needed: the vendored ggml is inside the archive (header:
-# "WHAT CHANGED IN 0.2.16+"), so this single file is the whole source; (c) git-r3 would
-# clone the full history of a repository whose tree is 50 MB as an archive, every build;
-# (d) the pin is one line (STRATA_LIVE_PIN) and the Manifest then states the exact tree
-# that was built. Updating: git ls-remote -> STRATA_LIVE_PIN -> ebuild manifest (the
-# comment over that variable has the commands). The -> rename is what makes the archive
-# land as the ${P} distfile, so 9999 and 0.2.28 never collide in DISTDIR.
+# No source in SRC_URI at all: git-r3 brings the tree (EGIT_REPO_URI above), so 9999 owns
+# no source DISTFILE and the package Manifest names no distfile for it. Under
+# use-manifests=strict that is normal, not a workaround: strict wants a Manifest, and the
+# Manifest of this package carries the EBUILD/AUX digests plus the DIST lines of the
+# release ebuilds only. ${CARGO_CRATE_URIS} stays the only item (CRATES is empty - header:
+# "CRATES ARE NOT OFFLINE-READY...").
+# What the old "snapshot, not git-r3" block bought with its 50 MB DISTFILE and its hash
+# (a Manifest that states the exact tree, a loud fetch failure when HEAD moved, one
+# archive instead of a clone) is gone, and is NOT claimed here any more: see the
+# EGIT_* comment for what a live merge guarantees. What git-r3 gives instead is the real
+# repository, .git included: the commit of the built tree is readable (strata_tree_commit)
+# and upstream's own packaging sees it too.
 SRC_URI="
-	${REPO}/archive/${STRATA_LIVE_PIN}.tar.gz -> ${P}.tar.gz
 	${CARGO_CRATE_URIS}
 "
-# S is the folder the snapshot archive actually contains, measured on this box for this
-# pin (tar tzf /tmp/opencode/distfiles/strata-9999.tar.gz | head -1 ->
-# Strata-715c2c3b1d19d4b87b1a930e20a3286d25765d11/, measured again on 2026-12-24 over
-# the freshly fetched archive of this pin, 60975999 B). Note that the -> rename renames the DISTFILE, not the folder inside
-# the archive: GitHub names that folder after the ref in the URL, i.e. the full sha -
-# so S cannot be ${WORKDIR}/Strata-${PV} here and is derived from the pin instead.
-S="${WORKDIR}/Strata-${STRATA_LIVE_PIN}"
-
+# No S= line. git-r3 checks the clone out into ${WORKDIR}/${P} (git-r3_checkout's out_dir
+# default, no EGIT_CHECKOUT_DIR here), and ${WORKDIR}/${P} is already Portage's default S,
+# i.e. ${WORKDIR}/strata-9999 - so the default works and the snapshot's
+# ${WORKDIR}/Strata-<sha> folder name is gone with the snapshot. Every path below is
+# written relative to ${S}, not to a folder name, and each of the four the phases really
+# need was re-checked in the b931c306 clone: engine/CMakeLists.txt (CMAKE_USE_DIR, and
+# ENGINE_PV), terminal/tools/vision/CMakeLists.txt (the second configure pass),
+# app/desktop/src-tauri/Cargo.toml+Cargo.lock (the desktop vendor path of src_unpack),
+# and tools/packaging/package_terminal.py (the Control staging) - all present. ${BUILD_DIR}
+# is ${S}/engine_build, also ${S}-relative.
 DESCRIPTION="Local LLM inference engine with an OpenAI/Anthropic-compatible API, its terminal and desktop shell"
 HOMEPAGE="https://github.com/Niko1221/Strata"
 
@@ -366,12 +403,19 @@ REQUIRED_USE="
 # the host UI (desktop) fetches npm packages at build time; build-online also opens the
 # sandbox for the cargo path of src_unpack (header: "CRATES ARE NOT OFFLINE-READY").
 # The engine's ctest suite is only built when USE=test (engine/CMakeLists.txt:166).
-# 9999 keeps this line unchanged on purpose: the live tree needs network for the same
-# two things and nothing more - the npm fetch of the host UI, and the crate vendoring in
-# src_unpack, both under USE=desktop, and REQUIRED_USE's desktop? ( build-online ) has
-# already removed network-sandbox for that case. So no extra IUSE appears here (which is
-# also why sci-misc/strata/metadata.xml is identical for both ebuilds), and the source
-# fetch is covered by RESTRICT's mirror the same way 0.2.28's is.
+# What the live source changes about the network, and this line does not paper over it:
+# the git clone of src_unpack needs the network EVERY time now, with or without
+# USE=build-online, and Portage grants it by itself - the unpack phase is networked when
+# PORTAGE_PROPERTIES contains `live` (doebuild.py, the networked= expression), and git-r3
+# puts `live` in PROPERTIES. So no IUSE, no PROPERTIES line and no RESTRICT entry is
+# added for the clone; `mirror` is inert for 9999 (it has no source distfile to mirror)
+# and is kept only to leave this line identical to the release ebuilds; and
+# build-online? ( network-sandbox ) is still what opens the network for the npm fetch of
+# src_compile (the crate vendoring of src_unpack needs it too, but unpack is already
+# open), which REQUIRED_USE's desktop? ( build-online ) guarantees. The live-only case
+# (USE=-build-online, which REQUIRED_USE also forces out of desktop) was not exercised:
+# the phase check ran with USE=desktop build-online as installed, so only the code rule
+# above was read, not the USE=-desktop merge.
 RESTRICT="mirror build-online? ( network-sandbox ) !test? ( test )"
 
 # The terminal's runtime set: requirements.txt of 0.2.28, direct imports only (grep
@@ -440,7 +484,14 @@ DEPEND="${RDEPEND}"
 # the tree's own strata_control/ only, no third-party module), and the desktop control
 # gets a smoke test on the system python. BDEPEND's any-dep group for desktop is what
 # makes that smoke test able to import the terminal.
+# git-r3 does state its own ">=dev-vcs/git-1.8.2.1[curl]", but that is a plain BDEPEND=
+# in the eclass and the plain BDEPEND= below overwrites it, so the tool the clone needs
+# is named here: dev-vcs/git has no slot, and this box runs git 2.98.0 with USE=curl,
+# which the https clone of EGIT_REPO_URI uses. NO comment goes inside the assignment -
+# Portage parses every token of these strings as an atom, a '#' line there is a parse
+# error, not a comment.
 BDEPEND="
+	dev-vcs/git[curl]
 	${PYTHON_DEPS}
 	desktop? (
 		>=net-libs/nodejs-24[npm]
@@ -473,6 +524,23 @@ DOCS=( README.md docs/AMD_HIP.md tools/packaging/ENGINE-COMPONENT.md )
 	# above). Unguarded on purpose - a live tree whose update_cmd.py drifted away from
 	# this patch must fail here, not ship a package that fetches an unsigned feed.
 PATCHES=( "${FILESDIR}/${PN}-${PATCH_PV}-disable-updater.patch" )
+
+# strata_tree_commit: THE COMMIT OF THE LIVE TREE, measured from the clone instead
+# of named by the ebuild - the live source has no pin, so this is the only way
+# anything in this file can say what tree is being built. git-r3 does export
+# EGIT_VERSION, but inside the fetch/unpack phase only, so the install phases ask
+# git themselves; that is possible here and nowhere else, because git-r3 leaves
+# .git in ${S} across the phases while a snapshot archive had nothing to ask.
+# ${STRATA_TREE_COMMIT} is per phase: each phase runs in its own bash process, so
+# every phase that needs the commit asks once.
+strata_tree_commit() {
+	local c
+	c=$(git -C "${S}" rev-parse HEAD 2>/dev/null) || c=
+	if [[ ! ${c} =~ ^[0-9a-f]{40}$ ]]; then
+		die "cannot read the live commit: git -C ${S} rev-parse HEAD gave '${c}'"
+	fi
+	STRATA_TREE_COMMIT=${c}
+}
 
 # strata_prefix: the package's own tree, computed where get_libdir is safe to call.
 strata_prefix() {
@@ -875,9 +943,19 @@ strata_vision_build() {
 }
 
 src_unpack() {
-	# cargo_src_unpack unpacks the SRC_URI set and prepares CARGO_HOME; with an empty
-	# CRATES that is the source tarball only (header: "CRATES ARE NOT OFFLINE-READY").
+	# git-r3 first: it clones into ${S}=${WORKDIR}/${P} and exports EGIT_VERSION for this
+	# phase. Only then cargo, and only because with CRATES empty cargo_src_unpack has no
+	# archive to unpack at all - it walks ${A}, finds nothing, and just writes the cargo
+	# config (cargo_gen_config) for the phases that follow (header: "CRATES ARE NOT
+	# OFFLINE-READY").
+	git-r3_src_unpack
 	cargo_src_unpack
+
+	# THE LIVE COMMIT, measured rather than named: recorded in the log so a merge leaves a
+	# trace of the tree it really took, and re-measured per phase where it is used
+	# (src_install: Control, BUILD.json, --build-id - each phase is its own bash process).
+	strata_tree_commit
+	einfo "live tree: ${EGIT_BRANCH} at ${STRATA_TREE_COMMIT} (measured from the clone, not pinned)"
 
 	if use desktop; then
 		# Two paths, and the choice is deliberately data-driven rather than a flag:
@@ -902,8 +980,8 @@ src_unpack() {
 			# cargo_home/gentoo prefix lands on the cargo eclass' vendor directory
 			tar xJf "${crates}" -C "${WORKDIR}" || die
 		else
-			# No archive, so the crates of this release's Cargo.lock are vendored here,
-			# over the network, into the very directory the eclass replaces crates-io
+			# No archive, so the crates of the Cargo.lock the cloned tree carries are vendored
+			# here, over the network, into the very directory the eclass replaces crates-io
 			# with. Two things this deliberately is NOT:
 			#  - not ::pf4public's way for a release (they publish one crate archive per
 			#    release themselves; their 0.2.28 asset does not exist - header), and
@@ -915,11 +993,18 @@ src_unpack() {
 			#    so the caller has to move S (and pushd) into app/desktop/src-tauri
 			#    just to feed it, which is what ::pf4public's strata-9999.ebuild does;
 			#    it vendorses without --locked, so a Cargo.lock that no longer matches
-			#    its sources drifts silently, while the pin here freezes the lock and
-			#    --locked can prove it; and its CARGO_HOME is ${DISTDIR}/cargo-registry,
+			#    its sources drifts silently, while --locked here at least proves the lock
+			#    against the tree it came with (a live tree has no pin that could freeze
+			#    it, hence the retry below); and its CARGO_HOME is ${DISTDIR}/cargo-registry,
 			#    i.e. a second growing cache in DISTDIR. The path below is the one
 			#    0.2.28 uses, so both ebuilds keep vendor-ing crates the same way.
-			#    NOT VERIFIED for 9999 as well: nothing has been compiled.
+			#    VERIFIED for 9999 on 2026-12-24 against main's tip b931c306: `ebuild
+			#    --force … clean setup unpack prepare configure` returned rc=0 for every
+			#    phase (USE=hip desktop build-online tui python vision inkling
+			#    model-flashnext), this vendor path wrote 525 crate folders (the >100 guard
+			#    passed) after --locked refused the tree's lock - see the retry below, which
+			#    main still needs. src_compile/src_install were NOT run here: no compiling
+			#    and no merging is a subtask's job.
 			# A plain `cargo fetch` could not work either: cargo_src_unpack has already
 			# run cargo_gen_config, which writes ${ECARGO_HOME}/config.toml with
 			#   [source.crates-io] replace-with = "gentoo" (a directory source on
@@ -939,8 +1024,8 @@ src_unpack() {
 			local fetch_home="${T}/cargo-fetch-home" vendored
 			mkdir -p "${fetch_home}" || die
 			# --locked first: for a release it proves the shipped Cargo.lock is the one
-			# being vendored. A LIVE pin may legitimately carry a lock cargo wants to
-			# rewrite, and then --locked is a refusal, not a proof: at pin 4f07a6b1
+			# being vendored. A live tree may legitimately carry a lock cargo wants to
+			# rewrite, and then --locked is a refusal, not a proof: at the old pin 4f07a6b1
 			# upstream's blanket 0.2.32 -> 0.2.33 version bump also hit the third-party
 			# `time-macros` entry of app/desktop/src-tauri/Cargo.lock, leaving version
 			# 0.2.33 with the checksum of 0.2.32 (measured 2026-12-18: `cargo vendor
@@ -957,7 +1042,7 @@ src_unpack() {
 					--manifest-path "${S}/app/desktop/src-tauri/Cargo.toml" \
 					"${ECARGO_VENDOR}" > "${T}/cargo-vendor.log" 2>&1
 			); then
-				ewarn "cargo vendor --locked refused this pin's Cargo.lock (log: ${T}/cargo-vendor.log);"
+				ewarn "cargo vendor --locked refused this tree's Cargo.lock (log: ${T}/cargo-vendor.log);"
 				ewarn "retrying without --locked - cargo rewrites the lock in \${S} and vendors that resolution"
 				(
 					CARGO_HOME="${fetch_home}" CARGO_NET_OFFLINE=false \
@@ -1001,15 +1086,16 @@ src_prepare() {
 	# the defect this patch fixes does not appear there.
 	if use hip && grep -q "typedef __bf16 hb16 __attribute__((ext_vector_type(16)));" \
 		"${S}/engine/src/prefill/wmma_gemm.cu"; then
-		# the patch of files/ rebased onto v0.2.28 (it carries its own header saying why
+		# the patch of files/ rebased onto the release line (it carries its own header saying why)
 		# the typedefs become short, which anchors it touches and why the third typedef
 		# of hip_unsloth_wmma.hpp - the #else stub whose mma() is __builtin_trap() - is
 		# deliberately left alone: unreachable for gfx1100/gfx1201). Nothing is patching
 		# the vendored ggml here: 0.2.28 has no CUDA/ROCm ggml kernels of its own to fix
 		# (find -name mma.cuh over the release: empty), so no such patch is referenced.
 		# PATCH_PV (see the variable): the file under files/ carries the release name (0.2.40) of
-		# this patch. The grep guard above is what lets a live tree that fixed the
-		# typedef skip it instead of failing on a stale patch.
+		# this patch, and that pair was last proved against main's tip b931c306 (2026-12-24)
+		# with -F0, so no hunk had moved. The grep guard above is what lets a live tree that
+		# fixed the typedef skip it instead of failing on a stale patch.
 		eapply "${FILESDIR}/${PN}-${PATCH_PV}-wmma-bf16.patch"
 	fi
 
@@ -1019,7 +1105,8 @@ src_prepare() {
 	fi
 
 	# the engine version, for the component folder name and its manifest: the CMake
-	# project version of engine/CMakeLists.txt (0.1.92 at this pin, 0.1.81 in v0.2.32), NOT ${PV}.
+	# project version of engine/CMakeLists.txt (0.1.93 at main's tip b931c306, measured
+	# 2026-12-24; 0.1.92 at v0.2.40, 0.1.81 in v0.2.32), NOT ${PV}.
 	ENGINE_PV=$(sed -n 's/^[[:space:]]*project([^)]*VERSION[[:space:]]*\([0-9][0-9.]*\).*/\1/p' \
 		"${S}/engine/CMakeLists.txt" | head -n 1)
 	if use cuda || use hip; then
@@ -1200,7 +1287,8 @@ EOF
 
 		# control: the python parts of the terminal, no interpreter and no wheels (the
 		# control runs on the system python of PYTHON_COMPAT)
-		local -x STRATA_COMMIT="${STRATA_LIVE_PIN}"
+		strata_tree_commit	# the sha of the live tree, measured in ${S}/.git
+		local -x STRATA_COMMIT="${STRATA_TREE_COMMIT}"
 		strata_stage_control "${S}" "${D}/${desktopdir}/control"
 		strata_python_shims "${D}/${desktopdir}/control/python/bin" "/${desktopdir}/control/python/bin"
 
@@ -1270,7 +1358,10 @@ strata_launcher() {
 # the ebuild so this package needs no extra files/ helper; the file list still comes
 # from the upstream constants (PAYLOAD, TOOLS_SUBSET, add_installer), so it follows the
 # tree instead of a hand-maintained list. The STRATA_COMMIT environment names the commit
-# (the tarball has no .git, and build_commit() would otherwise write nothing).
+# by measurement. Since the live clone carries .git, the staged python could read it
+# itself (package_terminal.build_commit falls back to `git rev-parse HEAD`), but it
+# does not have to: the explicit value wins, is the same sha the phase logged, and
+# does not depend on git being reachable from the staging directory.
 strata_stage_control() {
 	local src="$1" out="$2"
 	python3 - "${src}" "${out}" <<'PY' || die "the Control staging failed"
@@ -1366,6 +1457,10 @@ strata_engine_component() {
 	fi
 	[[ -n ${ENGINE_PV} ]] || die "cannot read the engine version from engine/CMakeLists.txt (the component needs it for its folder name and manifest)"
 
+	# the sha that goes into BUILD.json "source" and into --build-id below: the live tree
+	# has no pin, so the commit is asked of the clone (every phase pays one git call for it)
+	strata_tree_commit
+
 	# --arch is what the manifest records as the component's architectures
 	# (engine_component.py:357-360 refuses an empty archs list for a non-cpu backend of
 	# schema 2), and it must match what was compiled and which tuning tables are staged:
@@ -1411,7 +1506,7 @@ strata_engine_component() {
 		# opt-in because AUTO_USES_TABLE is False and AUTO_ARCHS is gfx1151/gfx1150/
 		# gfx1103 (:34,37). Writing it here would be an inert key; pkg_postinst says how
 		# to switch it on instead.
-		python3 - "${stage}/BUILD.json" "${ENGINE_PV}" "${MY_PV}" "${STRATA_LIVE_PIN}" \
+		python3 - "${stage}/BUILD.json" "${ENGINE_PV}" "${MY_PV}" "${STRATA_TREE_COMMIT}" \
 			"${variant}" "$(strata_engine_archs)" "$(usex vision)" <<'PY' || die
 import json, sys
 path, engine_pv, pv, commit, variant, archs, vision = sys.argv[1:8]
@@ -1483,7 +1578,7 @@ PY
 		cat > "${stage}/BUILD.json" <<-EOF
 		{
 			"version": "${ENGINE_PV}",
-			"source": "gentoo sci-misc/strata v${MY_PV} ${STRATA_LIVE_PIN:0:12}",
+			"source": "gentoo sci-misc/strata v${MY_PV} ${STRATA_TREE_COMMIT:0:12}",
 			"archs": "${arch_nums}",
 			"cuda": "${cuda_pv}",
 			"portable": $(usex old-cpu false true)
@@ -1522,7 +1617,7 @@ PY
 	# the live commit is part of the id: for a live package ${PV} alone says nothing
 	# about the tree that was built, and package_engine writes this id into the
 	# component manifest, so a running engine names the commit it came from
-	local build_id="gentoo-${PV}-${STRATA_LIVE_PIN:0:12}"
+	local build_id="gentoo-${PV}-${STRATA_TREE_COMMIT:0:12}"
 	local notes="Gentoo sci-misc/strata-${PV}: engine"
 	if [[ ${backend} == hip ]]; then
 		build_id+="+rocm${ROCM_VERSION}"
