@@ -17,14 +17,17 @@ Runbook для одной машины: **RX 7900 XTX (gfx1100, 24 ГБ), ROCm 1
 > **Статус на 2026-12-24 (линия STRATA-UPDATE-2, позиция D).** Разделы 1–8 — снимок
 > 2026-12-06…2026-12-11: движок `0.1.75.0`/`0.1.77`, Control `0.1.74.4`, эбилды `0.2.28`/`0.2.29`.
 > Они не переписываются (это история проверки), а устаревшие в них числа и пути помечены
-> «**[0.2.40]**». Актуальное состояние — **раздел 10**: атом `sci-misc/strata-9999` на пине
-> `715c2c3b…` (`strata-9999.ebuild:286`), движок **`0.1.92`** (`engine/CMakeLists.txt:13`), Control
-> в сторе — **`0.1.92`** (`components/control/active.json`), в оверлее пять эбилдов
-> (`0.2.28`, `0.2.29`, `0.2.32`, `0.2.40`, `9999`) — прунинга не было.
+> «**[0.2.40]**». Актуальное состояние — **раздел 10**: атом `sci-misc/strata-9999` с `69a0eec` —
+> **live на `git-r3`**, пина нет вовсе (HEAD ветки `main`; якоря — **10.12**). Релизный движок `0.2.40`
+> — **`0.1.92`** (`engine/CMakeLists.txt:13`), а live-движок фиксированной версии не имеет: `ENGINE_PV`
+> перечитывается из клона (на замере 2026-12-24 HEAD `main` = **0.1.93**). Control в сторе —
+> **`0.1.92`** (`components/control/active.json`); эбилдов в оверлее по-прежнему пять
+> (`0.2.28`, `0.2.29`, `0.2.32`, `0.2.40`, `9999`) — прунинга не было, а `Manifest` теперь держит
+> **4 DIST-строки** (у `9999` source-distro нет).
 
 Содержание: 1. диагноз · 2. доставка ebuild в portage · 3. `/etc/portage` · 4. конкуренция с
 `::pf4public` · 5. проверка vision · 6. замер скорости до/после · 7. откат · 8. известные
-непроверенные вещи · 9. источники · 10. ревизия под `0.2.40` и live-пин `715c2c3b…` (2026-12-24).
+непроверенные вещи · 9. источники · 10. ревизия под `0.2.40` + live на `git-r3` (**10.12**), 2026-12-24.
 
 ---
 
@@ -259,8 +262,10 @@ emerge -av '=sci-misc/strata-0.2.28::sokol08-overlay'
   указывает на `/usr/lib64/strata/components/engine/0.1.75.0-linux-x86_64-hip` (проверено: сейчас
   **живой**). **[0.2.40]** сегодня пара называется иначе:
   `~/.local/share/strata/components/engine/0.1.83-linux-x86_64-hip-rx7900` →
-  `/usr/lib64/strata/components/engine/0.1.83-linux-x86_64-hip-rx7900` (тоже живой); после merge
-  пина `715c2c3b…` имя станет `0.1.92-linux-x86_64-hip-rx7900`. Суть шага не меняется.
+  `/usr/lib64/strata/components/engine/0.1.83-linux-x86_64-hip-rx7900` (тоже живой). Имя каталога
+  берётся из `ENGINE_PV`: релиз `0.2.40` даёт `0.1.92-linux-x86_64-hip-rx7900`, а live-9999 с `69a0eec`
+  фиксированного имени не обещает — версия перечитывается из HEAD `main` (`strata-9999.ebuild:1110`;
+  на замере 2026-12-24 это `0.1.93-linux-x86_64-hip-rx7900`, см. 10.12). Суть шага не меняется.
   После `emerge -C` цель исчезнет → ссылка повиснет и **заблокирует** нашу ссылку с тем
   же именем (ситуацию разбирает наш лаунчер: `files/strata-launcher.in:86-98`, сообщение на `:91`).
   Что делать:
@@ -270,8 +275,9 @@ emerge -av '=sci-misc/strata-0.2.28::sokol08-overlay'
   ```
   Имя каталога движка у нас **то же** (`0.1.75.0-linux-x86_64-hip`; версия берётся из
   `engine/CMakeLists.txt`, `ebuild:778-781`; **[0.2.40]** — `engine/CMakeLists.txt:13`, а читают её
-  сейчас в `strata-0.2.40.ebuild:1002` и `:1342-1346`, имя каталога — `0.1.92-…-rx7900`), поэтому после merge ссылка снова укажет на
-  существующую папку — теперь на нашу.
+  сейчас в `strata-0.2.40.ebuild:1002` и `:1342-1346`, имя каталога — `0.1.92-…-rx7900`; у live-9999
+  после `69a0eec` версия и имя = `project(… VERSION …)` из HEAD `main` на момент merge (см. 10.12),
+  поэтому после merge ссылка снова укажет на существующую папку — теперь на нашу.
 
 ### 4.3 Чего НЕ удалять
 
@@ -346,8 +352,11 @@ STRATA_VISION_STATUS=1 strata launch          # без traceback: engine + reade
 **Что ставит наш ebuild** — один класс компонентов, `engine`:
 движок `0.<ENGINE_PV>-linux-x86_64-hip-rx7900` (`ENGINE_PV` — версия CMake-проекта
 `engine/CMakeLists.txt`, не `${PV}`: 0.1.75.0 в 0.2.28, **0.1.77 в 0.2.29**, 0.1.78 на
-HEAD `7db50583…`; **[0.2.40]** дальше лестница такая: `0.2.32 → 0.1.81`, пин `4f07a6b1` → `0.1.83`,
-`0.2.40` и пин `715c2c3b…` → **`0.1.92`** — всюду `engine/CMakeLists.txt:13`), плюс `data/` с тюнинговыми таблицами релиза, плюс python-пакет `tools`
+HEAD `7db50583…`; **[0.2.40]** дальше лестница такая: `0.2.32 → 0.1.81`, прежний live-пин `4f07a6b1`
+→ `0.1.83`, `0.2.40` (тот же sha был пином `9999` до `69a0eec`) → **`0.1.92`** — всюду
+`engine/CMakeLists.txt:13`. У `9999` с `69a0eec` фиксированной версии нет: `ENGINE_PV` перечитывается
+из live-клона (`strata-9999.ebuild:1110`), на замере 2026-12-24 HEAD `main` = **0.1.93** — live ≠
+фиксированная версия и live ≠ `0.2.40` (см. 10.12)), плюс `data/` с тюнинговыми таблицами релиза, плюс python-пакет `tools`
 (см. 5.1.1). SONAME ROCm (`libamdhip64`, `librocblas`, `libhipblaslt`) не бандлятся —
 `SYSTEM-LIBS.txt` в компоненте говорит «бери из системы».
 
@@ -396,7 +405,7 @@ equery f sci-misc/strata | grep -c '^/usr/lib64/strata/tools/.*[.]py$'   # 0.2.2
 
 | опция / патч | для каких семейств | применено у нас? | эффект на Qwen3.8-Flash-Next | конфликт / компромисс | как включить |
 |---|---|---|---|---|---|
-| `files/strata-0.2.40-wmma-bf16.patch` (наш; для `0.2.28/0.2.29/0.2.32` лежат одноимённые копии) | все: любой bf16 WMMA (основной GEMM + экспертный unsloth-путь) | **да**, оба актуальных ebuild: `strata-0.2.40.ebuild:992` (`eapply` под grep-guard’ом `:984`); у `9999` имя патча задаёт `PATCH_PV="0.2.40"` (`:257`) | нет: байты фрагментов приходят только через `reinterpret_cast`/`bit_cast`, замена `typedef __bf16` → `short` бит-идентична | это единственный фикс всех bf16 WMMA-сайтов дерева: 7 сайтов (в 0.2.40: `wmma_gemm.cu:89,508`, `kernels.cu:4309`, `hip_unsloth_wmma.hpp:172,189,207`, `sycl/.../kernels.dp.cpp:2216`); не патчатся только `:207` (`#else`-заглушка, `mma()=__builtin_trap()`, недостижима для gfx1100/gfx1201) и SYCL (вне нашего USE) | уже; применяется при `USE=hip` и если в файле жив `typedef __bf16 hb16` |
+| `files/strata-0.2.40-wmma-bf16.patch` (наш; для `0.2.28/0.2.29/0.2.32` лежат одноимённые копии) | все: любой bf16 WMMA (основной GEMM + экспертный unsloth-путь) | **да**, оба актуальных ebuild: `strata-0.2.40.ebuild:992` (`eapply` под grep-guard’ом `:984`); у `9999` имя патча задаёт `PATCH_PV="0.2.40"` (`:279`; **[live-ebuild]** та же пара легла и на HEAD `main` — 10.12) | нет: байты фрагментов приходят только через `reinterpret_cast`/`bit_cast`, замена `typedef __bf16` → `short` бит-идентична | это единственный фикс всех bf16 WMMA-сайтов дерева: 7 сайтов (в 0.2.40: `wmma_gemm.cu:89,508`, `kernels.cu:4309`, `hip_unsloth_wmma.hpp:172,189,207`, `sycl/.../kernels.dp.cpp:2216`); не патчатся только `:207` (`#else`-заглушка, `mma()=__builtin_trap()`, недостижима для gfx1100/gfx1201) и SYCL (вне нашего USE) | уже; применяется при `USE=hip` и если в файле жив `typedef __bf16 hb16` |
 | `::pf4public wmma-bf16-r2.patch` | то же | **нет — дубль** | ноль | покрыт ровно тот же набор из 5 ханков (0 отличий после нормализации), т.е. не надмножество; применять его вместе с нашим нельзя — второй падает как уже применённый | не нужен |
 | `::pf4public wmma-bf16-r1.patch` | то же | **нет** | ноль | подмножество (3 ханка, без `hip_unsloth_wmma.hpp`) → без ханка `:189` не компилируется активная для gfx1100 ветка unsloth-ядра | не нужен |
 | `::pf4public wmma-bf16.patch`, `llama-wmma-bf16.patch` | старые 0.2.x / ggml | **не применим** | — | не ложится на 0.2.29/HEAD: пути `a/src/prefill/...` (layout без `engine/`), `ggml/src/ggml-cuda/mma.cuh` в 0.2.28+ отсутствует | — |
@@ -730,10 +739,17 @@ emerge -av sci-misc/strata         # equery/portageq покажут pf4public 99
 
 ---
 
-## 10. Ревизия под `0.2.40` и live-пин `715c2c3b…` (2026-12-24)
+## 10. Ревизия под `0.2.40` (2026-12-24); live на `git-r3` — в 10.12
 
 Позиция D линии STRATA-UPDATE-2. Правки этого файла + `docs/strata-engines-readiness.md`; пакет,
-`/etc`, git-индекс не трогались, `emerge`/фазы/сборка не запускались.**Деревья, из которых заново
+`/etc`, git-индекс не трогались, `emerge`/фазы/сборка не запускались.
+
+> **[live-ebuild]** (позиция F того же дня, коммит `69a0eec`). Разделы 10.1–10.11 — снимок **до**
+> этого коммита: в них `9999` описан как live на пине `715c2c3b…`, со своим source-DISTFILE. С `69a0eec`
+> это не так: `9999` берёт дерево через `git-r3` по HEAD `main`: пина нет, source-DISTFILE нет. Такие места помечены
+> «**[live-ebuild]**» и не переписываются; актуальное — **10.12**.
+
+**Деревья, из которых заново
 прочитан каждый якорь раздела**: `Strata-0.2.40`
 (`.opencode/taskflow/ses_d5eb88f78ffeJRgJs5pe8zV57A/scratch/wave2/trees/Strata-0.2.40`), база
 сравнения `Strata-0.2.32` и прежний пин `Strata-4f07a6b1`
@@ -746,14 +762,14 @@ emerge -av sci-misc/strata         # equery/portageq покажут pf4public 99
 |---|---|
 | установленный атом | `sci-misc/strata-9999`; `qlist sci-misc/strata \| wc -l` = **1453**; `equery f sci-misc/strata \| grep -c '^/usr/lib64/strata/tools/.*[.]py$'` = **47** |
 | каталог движка в `/usr` | `/usr/lib64/strata/components/engine/0.1.83-linux-x86_64-hip-rx7900/` (единственный). `BUILD.json`: `version 0.1.83`, `source "gentoo sci-misc/strata v9999 4f07a6b1821d"`, `variant rx7900`, `archs [gfx1100]`, `vision gpu`, `vision_cpu strata-vision`, `vision_gpu strata-vision-hip`, `vision_archs [gfx1100]`, `hipblaslt_version 100500`; `engine-component.json` schema 2, `files[]` = **7**; рядом лежат `strata-vision` и `strata-vision-hip`, плюс `tuning/gfx1100-hipblaslt-100500.txt` |
-| ⇒ | это сборка **прежнего** пина `4f07a6b1`. Эбилд уже переставлен на `715c2c3b…` (`strata-9999.ebuild:286`, `PATCH_PV="0.2.40"` `:257`) ⇒ следующий merge даст каталог `0.1.92-linux-x86_64-hip-rx7900`: имя строится из `ENGINE_PV`, который вычитывается из `engine/CMakeLists.txt:13` (`ebuild:1002`, `:1342-1346`) |
-| лестница `ENGINE_PV` | `0.2.28 → 0.1.75.0` · `0.2.29 → 0.1.77` · `0.2.32 → 0.1.81` · пин `4f07a6b1` → `0.1.83` · **`0.2.40` и пин `715c2c3b…` → `0.1.92`** (везде — `engine/CMakeLists.txt:13 project(strata VERSION …)`). Подпроект inkling не синхронен: `engine/src/inkling2/CMakeLists.txt:5` = `0.1.83` (был `0.1.81`) |
+| ⇒ | это сборка **прежнего** пина `4f07a6b1`. **[0.2.40-era]** Эбилд тогда был переставлен на `715c2c3b…` (`PATCH_PV="0.2.40"` тогдашняя `:257`) ⇒ следующий merge должен был дать каталог `0.1.92-linux-x86_64-hip-rx7900`: имя строится из `ENGINE_PV`, который вычитывается из `engine/CMakeLists.txt:13` (`ebuild:1002`, `:1342-1346`). **[live-ebuild]** с `69a0eec` пина нет вовсе: live-9999 чекаутит HEAD `main` (`strata-9999.ebuild:322-324`), `ENGINE_PV` перечитывается из клона (`:1110`), и следующий merge даст каталог по версии этого HEAD — на замере 2026-12-24 это `0.1.93-linux-x86_64-hip-rx7900` (10.12). На диске по-прежнему сборка `4f07a6b1`: merge не запускался |
+| лестница `ENGINE_PV` | `0.2.28 → 0.1.75.0` · `0.2.29 → 0.1.77` · `0.2.32 → 0.1.81` · прежний пин `4f07a6b1` → `0.1.83` · **`0.2.40` (и прежний пин `715c2c3b…`) → `0.1.92`** (везде — `engine/CMakeLists.txt:13 project(strata VERSION …)`). **[live-ebuild]** `9999` в этой лестнице не стоит: его версия = `project(… VERSION …)` из HEAD `main` на момент merge; raw-замер HEAD (`curl …/main/engine/CMakeLists.txt`, 2026-12-24) даёт `:13` = **0.1.93** ⇒ live ≠ фиксированная версия и live ≠ `0.2.40` (10.12). Подпроект inkling не синхронен: `engine/src/inkling2/CMakeLists.txt:5` = `0.1.83` (был `0.1.81`) |
 | расход с карточкой релиза | в теле релиза v0.2.40 бейдж «eng **0.1.91** / ctl 0.1.92». Источник истины упаковки — `project(… VERSION …)`, то есть **0.1.92**; расхождение зафиксировано в шапке эбилда (`strata-0.2.40.ebuild:23`) и остаётся необъяснённым (версию Control из дерева подтвердить нельзя: top-level-каталога/`CMakeLists` для Control в дереве нет) |
 | Control | ставится не пакетом, а терминалом из фида. Стор: `~/.local/share/strata/components/control/{0.1.75.2, 0.1.92}`, `active.json` → **0.1.92**. Все упоминания `0.1.74.4` / `0.1.75.2` / `0.1.78` в разделах 1–7 — история |
 | стор движка сегодня | `~/.local/share/strata/components/engine/`: симлинк `0.1.83-linux-x86_64-hip-rx7900` → в `/usr` (живой), плюс feed-каталоги `0.1.84-…` и `0.1.91-…`. **Golden-каталог `0.1.73-linux-x86_64-hip-rx7900` из стора удалён** ⇒ советы «не удалять 0.1.73» (4.3) и эталон раздела 1 больше не действуют |
 | shape-компоненты | в сторе есть feed-компонент `components/shapes/q4_lite/engine/0.1.76-linux-x86_64-hip-rx7900/` (`id strata-q4-lite`, `shape q4_lite`, `files[]` = 592). Наш пакет shape-каталогов по-прежнему **не** ставит (`package_engine.py --out …/components/engine`, без `--shape`) |
-| эбилды оверлея | `sci-misc/strata/strata-{0.2.28,0.2.29,0.2.32,0.2.40,9999}.ebuild`; `Manifest` — **5 DIST-строк**, `AUX` нет (`thin-manifests`); `files/` — три пары патчей (`0.2.28/0.2.29/0.2.32`) + новые `strata-0.2.40-{disable-updater,wmma-bf16}.patch` + `strata-launcher.in` |
-| `IUSE` актуального эбилда | `strata-0.2.40.ebuild:320` = `build-online cuda desktop hip +model-flashnext model-q4lite hy4 +inkling ling32 old-cpu +python test tui +vision` (`REQUIRED_USE` `:328`, `RESTRICT` `:341`). У 9999 набор тот же: `:348/:356/:375` |
+| эбилды оверлея | `sci-misc/strata/strata-{0.2.28,0.2.29,0.2.32,0.2.40,9999}.ebuild` — пять, прунинга не было. `Manifest` — **[live-ebuild] 4 DIST-строки** (`0.2.28/0.2.29/0.2.32/0.2.40`), `AUX` нет (`thin-manifests`): у `9999` source-DISTFILE нет, дерево приносит `git-r3` (10.12). `files/` — три пары исторических патчей (`0.2.28/0.2.29/0.2.32`) + `strata-0.2.40-{disable-updater,wmma-bf16}.patch` + `strata-launcher.in`; новых `files/strata-9999-*.patch` не понадобилось |
+| `IUSE` актуального эбилда | `strata-0.2.40.ebuild:320` = `build-online cuda desktop hip +model-flashnext model-q4lite hy4 +inkling ling32 old-cpu +python test tui +vision` (`REQUIRED_USE` `:328`, `RESTRICT` `:341`). У 9999 набор тот же: `IUSE` `:385`, `REQUIRED_USE` `:393`, `RESTRICT` `:419` (якоря перечитаны после перехода на `git-r3`; прежние `:348/:356/:375` больше не существуют) |
 
 ### 10.2 CMake-опции: `option(STRATA_*)` 52 → 63 и наши 26 `-D`
 
@@ -932,8 +948,9 @@ emerge -av sci-misc/strata         # equery/portageq покажут pf4public 99
 
 | # | Что непроверено / блокер | Кто проверяет | Первая команда (только владелец) |
 |---|---|---|---|
-| 10 | **`=sci-misc/strata-0.2.40` при `USE=desktop` падал на `unpack`** (замер позиции C): distfile v0.2.40 несёт битый `Cargo.lock` (`time-macros 0.2.33` с чексуммой 0.2.32 — `app/desktop/src-tauri/Cargo.lock:4264-4267`), `cargo vendor --locked` = rc=101. В рабочем дереве эбилд уже лечится также, как `9999`: попытка `--locked`, при отказе ewarn + повтор без него (`strata-0.2.40.ebuild:926-942`, порог «вендорилось >100 каталогов» `:943-946`; у `9999` — `:954-970`). Офлайн-путь требует строки в `SRC_URI`: фаза видит только зеркало `${T}/../distdir`, собираемое из `SRC_URI`, поэтому архив `strata-desktop-0.2.40-crates.tar.xz`, просто положенный в `DISTDIR`, фаза не находит | владелец | `ebuild merge`, затем `qlist sci-misc/strata \| grep components/engine` |
-| 11 | **Счётчик `tools/*.py` после merge** (ожидание для 0.2.40 — 50: 48 closure-имён + `chat.py` + `highlight.py`; у установленной сейчас сборки от пина `4f07a6b1` — 47) | владелец | `equery f sci-misc/strata \| grep -c '^/usr/lib64/strata/tools/.*[.]py$'` |
+| 10 | **`=sci-misc/strata-0.2.40` при `USE=desktop` падал на `unpack`** (замер позиции C): distfile v0.2.40 несёт битый `Cargo.lock` (`time-macros 0.2.33` с чексуммой 0.2.32 — `app/desktop/src-tauri/Cargo.lock:4264-4267`), `cargo vendor --locked` = rc=101. В рабочем дереве эбилд уже лечится также, как `9999`: попытка `--locked`, при отказе ewarn + повтор без него (`strata-0.2.40.ebuild:926-942`, порог «вендорилось >100 каталогов» `:943-946`; у `9999` после `69a0eec` якоря сдвинулись: `--locked` `:1041`, ewarn `:1045-1046`, повтор `:1047-1054`, порог `>100` `:1056-1059`, `einfo` `:1060` (прежде `:954-970`). Тот же битый lock жив и на HEAD `main`: на live-клоне `cargo vendor --locked` отказал, повтор без `--locked` вендорил **525** каталогов — след в `…/ses_d599c0fe7ffesW4iq0ifAD34FL/scratch/phases.log:140-142`). Офлайн-путь требует строки в `SRC_URI`: фаза видит только зеркало `${T}/../distdir`, собираемое из `SRC_URI`, поэтому архив `strata-desktop-0.2.40-crates.tar.xz`, просто положенный в `DISTDIR`, фаза не находит | владелец | `ebuild merge`, затем `qlist sci-misc/strata \| grep components/engine` |
+| 11 | **Счётчик `tools/*.py` после merge** (ожидание для 0.2.40 — 50: 48 closure-имён + `chat.py` + `highlight.py`; у установленной сейчас сборки от прежнего пина `4f07a6b1` — 47) | владелец | `equery f sci-misc/strata \| grep -c '^/usr/lib64/strata/tools/.*[.]py$'` |
+| 12 | **[live-ebuild] live-`9999` после `69a0eec`: compile/merge не проверялись.** Прогнаны rc=0 только `manifest` и `clean`/`setup`/`unpack`/`prepare`/`configure` на клоне HEAD `main`; `src_compile`/`src_install` не запускались ⇒ стейджинг `BUILD.json`/`--build-id`/`COMMIT`, RUNPATH-гард, `SYSTEM-LIBS.txt`, счётчик `tools/*.py`, `vision_archs` не доказаны; live-путь при `USE=-desktop`/без `build-online` не прогонялся | владелец | `emerge -1 =sci-misc/strata-9999::sokol08-overlay` (сеть нужна всегда: `git-r3` даёт свойство `live`) |
 
 ### 10.10 Сверка раздела 5.1.4 (`/etc/environment`) по дереву 0.2.40
 
@@ -953,7 +970,9 @@ emerge -av sci-misc/strata         # equery/portageq покажут pf4public 99
 
 ### 10.11 Источники позиции D
 
-Деревья `Strata-0.2.40` / `Strata-0.2.32` / `Strata-4f07a6b1` (пути в шапке раздела), файлы пакета
+Деревья `Strata-0.2.40` / `Strata-0.2.32` / `Strata-4f07a6b1` (пути в шапке раздела) — это деревья
+**релиза и прежних пинов**; к `9999` после `69a0eec` отношения не имеют (тот берёт дерево из `git-r3`).
+Файлы пакета
 `sci-misc/strata/{strata-0.2.40,strata-9999}.ebuild`, `files/strata-0.2.40-*.patch` (в рабочем дереве
 — незакоммиченные правки позиции B, читались без правок), файловая система машины
 (`/usr/lib64/strata/components/**`, `~/.local/share/strata/components/**`,
@@ -962,3 +981,46 @@ emerge -av sci-misc/strata         # equery/portageq покажут pf4public 99
 (позиция A), `.opencode/taskflow/ses_d59e84b04ffem2coBFW5LLpabf/report/summary.md` +
 `scratch/raw/{dashd-0240.txt,cargo-vendor-evidence.md,required-use-matrix.txt}` (позиция C),
 `.opencode/taskflow/ses_d5a0aa255ffe2auPYBMbwHXZ6x/report/summary.md` (позиция B).
+**[live-ebuild]** живые артефакты live-замера (позиция E):
+`.opencode/taskflow/ses_d599c0fe7ffesW4iq0ifAD34FL/report/summary.md` и её `scratch/` — `phases.log`
+(фазы live-клона), `logs/cargo-vendor{,-nolock}.log`, `clone-main.log` (`git ls-remote --symref`);
+raw-замер HEAD: `curl https://raw.githubusercontent.com/Niko1221/Strata/main/engine/CMakeLists.txt`
+(2026-12-24).
+
+### 10.12 live на `git-r3`: `9999` больше не snapshot-пinned (`69a0eec`, позиция F)
+
+Факты подраздела — из `sci-misc/strata/strata-9999.ebuild` (после `69a0eec`, +238/−144),
+`sci-misc/strata/Manifest` (4 DIST-строки) и логов live-фаз позиции E. Якоря — из **текущего** файла:
+`strata-9999.ebuild:286`, `:257`, `:954-970`, `:348/:356/:375` после правки не существуют.
+
+| предмет | факт (якорь — `strata-9999.ebuild`, перечитан 2026-12-24) |
+|---|---|
+| механизм live | `inherit … git-r3 …` `:344`; `EGIT_REPO_URI="${REPO}.git"` `:322` (`REPO` `:281`), `EGIT_BRANCH="main"` `:323`, `EGIT_SUBMODULES=()` `:324`; `src_unpack` `:945` зовёт `git-r3_src_unpack` `:951`, затем `cargo_src_unpack` `:952`; явного `S=` нет (комментарий `:369-370`) — чекаут в `${WORKDIR}/${P}` |
+| пина нет | `EGIT_COMMIT`/`EGIT_TAG`/`STRATA_LIVE_PIN` в эбилде отсутствуют (grep по файлу пуст), escape-hatch сознательно не сделан — правило записано в `:309-311`. `EGIT_CLONE_TYPE`/`EGIT_MIN_CLONE_TYPE` не выставлены (`:296-300`): дефолты eclass'а `single`/`shallow` нас устраивают |
+| source-DIST | `SRC_URI` = только `${CARGO_CRATE_URIS}` (`:366-368`, `CRATES` пуст) ⇒ в `Manifest` **4 DIST-строки** (`0.2.28/0.2.29/0.2.32/0.2.40`), у `9999` их нет. Закешированный `strata-9999.tar.gz` в DISTDIR (и в `~/.cache/strata-distfiles/`) осиротел: Manifest его не знает, фаза не ищет |
+| идентификация дерева | `strata_tree_commit()` = `git -C "${S}" rev-parse HEAD` → `${STRATA_TREE_COMMIT}` (`:536-543`, значение `:542`); спрашивается один раз на фазу (фазы — отдельные процессы bash). Кормит те же три места, что и релиз: `BUILD.json "source"` (`:1509`, `:1581`), `--build-id` упаковщика (`:1620`), Control-стейджинг `local -x STRATA_COMMIT` → файл `COMMIT` (`:1290-1291`). След реально собранного дерева = sha в `BUILD.json`/`COMMIT`/логе merge, **не** в `Manifest` |
+| версия live | `ENGINE_PV` перечитывается из клона: `src_prepare` `:1110-1113`, `src_install` `:1454-1458`. На HEAD `main` это **0.1.93** (raw-замер `engine/CMakeLists.txt:13 project(strata VERSION 0.1.93 LANGUAGES CXX)`, curl HEAD `main` 2026-12-24) против **0.1.92** у `0.2.40`. Локального дерева `main` в оверлее нет ⇒ строчки «где это в дереве» для live не указывается, только источник замера |
+| HEAD ≠ тег | `git ls-remote --symref` → `ref: refs/heads/main` + `b931c30634583e5db46bb8ef95433b13d588c249` (2026-12-24; сам коммит 2026-12-23T20:05+01:00). HEAD `main` **впереди** тега `v0.2.40` = `715c2c3b1d19d4b87b1a930e20a3286d25765d11` ⇒ «`9999` и `0.2.40` — одно дерево» неверно (шапка эбилда `:53-56`, `:50-58`) |
+| обновление live | правка эбилда и `ebuild manifest` больше **не нужны**: достаточно `emerge -1 =sci-misc/strata-9999::sokol08-overlay`. Цена называется прямо: live не воспроизводим — другая машина или другой день = другое дерево, сломанный `main` = падающий emerge. Релиз по-прежнему обновляется новым эбилдом + patience-проверками |
+| прецедент хрупкости | битый `app/desktop/src-tauri/Cargo.lock` (`time-macros 0.2.33` с чексуммой 0.2.32) жив и на HEAD `main`: `cargo vendor --locked` = rc=101 (`logs/cargo-vendor.log`), повтор без `--locked` (`:1047-1054`) вендорил **525** каталогов, `>100`-guard `:1056-1059` пройден (`phases.log:140-142`). Тот же путь в релизном эбилде — `strata-0.2.40.ebuild:926-946` |
+| сеть | `git-r3` сам добавляет свойство `live` (`PROPERTIES+=" live"`, комментарий `:301-304`), portage по нему открывает сеть в `unpack` ⇒ **клону сеть нужна всегда**, не только при `USE=build-online` (комментарий `:406-418`). `RESTRICT` `:419` и `PROPERTIES` руками не правились; `mirror` для `9999` инертен (нет source-DISTFILE). `build-online` по-прежнему нужен для npm-шага `src_compile` и для вендоринга краитов (`REQUIRED_USE desktop? ( build-online )`) |
+| зависимости | `BDEPEND=` `:493` содержит `dev-vcs/git[curl]` `:494` — назван явно, потому что собственная строка `git-r3` (`>=dev-vcs/git-1.8.2.1[curl]`) простая и нашим присваиванием затирается (комментарий `:487-489`) |
+| патчи | `PATCH_PV="0.2.40"` `:279` — та же пара `files/strata-0.2.40-{disable-updater,wmma-bf16}.patch`, что у релиза. На клоне HEAD `main` `b931c306…`: `patch -p1 --dry-run -F0` → rc=0, только `checking file`-строки, ни fuzz'а ни offset'а (замер зафиксирован в `:266-270`). В дереве после `prepare` (grep'ы позиции E): `terminal/strata_cli/update_cmd.py:36` → `DEFAULT_FEED = ""`, `app/desktop/src-tauri/tauri.conf.json:69` → `"endpoints": []`, `engine/src/prefill/wmma_gemm.cu:508` → `typedef short hb16 …`. `PATCHES` (`:526`) под guard'ом **не** подведён намеренно: разъезд якорей обязан уронить merge (`patch reject`), а не молча собрать не-запатченное дерево; wmma-патч — grep-guard `:1087-1088`, `eapply` `:1099`. Новых `files/strata-9999-*.patch` не понадобилось |
+| правило на разъезд | зафиксировано в `:272-276`: когда ханк перестаёт ложиться — ребейз тела на это дерево, файл `files/strata-9999-disable-updater.patch` (AUX-записи в Manifest появятся сами), `PATCH_PV="${PV}"`, и в шапке нового файла — против какого коммита ребейз и где перечитаны якоря. Fuzz не ослабляется (`:277-278`) |
+
+**Не проверено / не доказано** (граница ровно та, что не запускалось):
+
+- `src_compile`/`src_install` на live не исполнялись ⇒ стейджинг `BUILD.json`, `--build-id` и файла
+  `COMMIT` — следствие кода, а не наблюдение (sha живого дерева виден только в логе `unpack`:
+  `* live tree: main at b931c306… (measured from the clone, not pinned)`, `phases.log:135`).
+- compile/merge-слой целиком: RUNPATH-гард упаковщика, SONAME-список `SYSTEM-LIBS.txt`, счётчик
+  `tools/*.py` (ожидание 50), ключи `vision_archs` в `BUILD.json` live-компонента.
+- live-путь при `USE=-desktop` и при `USE=-build-online` (REQUIRED_USE вытесняет его из desktop) —
+  фазами не покрыт; правило сети взято из кода portage, не из прогона.
+- рантайм и любые A/B-замеры.
+
+**Что проверено rc=0** (позиция E, `USE` как у установленного пакета): `ebuild --force … manifest`
+(→ 4 DIST), затем `clean`/`setup`/`unpack`/`prepare`/`configure`: в `${S}` есть `.git`,
+`git -C ${S} rev-parse HEAD` совпал с `ls-remote`, патчи применились в `prepare`, в `CMakeCache.txt`
+`CMAKE_HIP_ARCHITECTURES:UNINITIALIZED=gfx1100`, `STRATA_ENABLE_HIP:BOOL=yes`,
+`STRATA_ENABLE_CUDA:BOOL=no`, configure — «Generating done» (`phases.log:202`, `:246`).
