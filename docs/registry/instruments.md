@@ -6,12 +6,12 @@
 ## hookshot-build (2026-12-04, линия HOOKSHOT-EBUILD)
 - Назначение: CLI-обёртка пайплайна Hookshot (`nx2/make_game.py`), ставится пакетом
   `games-emulation/hookshot`; знает read-only дерево инструментов, рабочий каталог
-  (`HOOKSHOT_WORK` → `OOT_WORK`) и все оптимизационные knобы из
+  (`HOOKSHOT_WORK` → `OOT_WORK`) и все оптимизационные кнобы из
   `/etc/hookshot/hookshot.conf` + `hookshot.defaults`.
 - Использование: `/usr/bin/hookshot-build --check --nup "<дамп>.nup"` (верификация дампа без сборки);
   `--nup … --out <папка> --language ru --jobs 15 --log <файл>` (сборка); `--update <папка>`;
   `--play [<папка>]`; запуск игры — `/usr/bin/hookshot` + `HOOKSHOT_GAME`.
-- Ключевые knобы: `HOOKSHOT_MARCH`(пусто=_native), `HOOKSHOT_CHUNK_OPT=all`,
+- Ключевые кнобы: `HOOKSHOT_MARCH`(пусто=_native), `HOOKSHOT_CHUNK_OPT=all`,
   `HOOKSHOT_CHUNK_LEVEL=O2`, `HOOKSHOT_CHUNK_PART_MB=6`, `HOOKSHOT_SPLIT_GIANTS=8`,
   `HOOKSHOT_LIGHT_PASSES=1`, `HOOKSHOT_HOT_LIST=1`, `HOOKSHOT_MEM_RESERVE_GB=8`
   (на этой машине обязателен: живёт ~55 GiB-процесс), `HOOKSHOT_KEEP_BUILD_FILES=1`.
@@ -30,7 +30,7 @@
   PORTAGE_GRPNAME=sokol08 ebuild --force "$(pwd)/…/<ebuild>" setup unpack prepare configure clean`.
   Хэши Manifest от оверрайднутого DISTDIR не зависят (portage считает их по содержимому файла).
 - Подводный камень (2026-12-17): `USE=<глобально>` НЕ перебивает `/etc/portage/package.use` атома —
-  эбилд по абсолютному пути всё равно получает “effective USE” атома (портage докидывает оверлей в
+  эбилд по абсолютному пути всё равно получает “effective USE” атома (portage докидывает оверлей в
   PORTDIR_OVERLAY), поэтому снять `USE=desktop` через env нельзя; вместо этого — сухой
   `patch -p1 --dry-run` по файлам, которые патчит desktop-ханк, плюс проверка, что патч реально
   применился в `prepare`.
@@ -55,7 +55,7 @@
   (`vision=gpu`, `vision_cpu`, `vision_gpu`, `vision_archs`), `package_engine.py --tree`,
   `--no-picture-reader` — только при USE=-vision. Проверка после merge: `ls` обоих бинарей в
   компоненте, `"vision"` в `BUILD.json`, `STRATA_VISION_STATUS=1 strata launch`.
-- Ключевые knобы: `USE=+vision` + `vision? ( hip )`; `--allow-lib` для системных HIP-библиотек;
+- Ключевые кнобы: `USE=+vision` + `vision? ( hip )`; `--allow-lib` для системных HIP-библиотек;
   CPU-fallback работает только если `strata-vision` лежит РЯДОМ с `strata-vision-hip`.
 - Границы: на RDNA3 (gfx1100) `strata-vision-hip` по апстримному `docs/AMD_HIP.md:420` исторически
   не запускался — проверять usage-строкой (`strata-vision-hip 2>&1 | grep -q mmproj`) и
@@ -91,7 +91,7 @@
   хотя сборка прошла, merge успешен, а в `elog` ни строки об этом блоке, ни ошибки. Каталог
   `/usr/lib64/strata/tools/` пуст, зато `…/docs/tools/` содержит ровно те же 44 файла.
   (`strata components` при этом работает: он `tools` не импортирует — обманчивый «пакет цел».)
-  (Уточнение 2026-12-17: ожидаемое число `.py` зависит от версии — наmerge 9999@7db5058 их 47,
+  (Уточнение 2026-12-17: ожидаемое число `.py` зависит от версии — на merge 9999@7db5058 их 47,
   на v0.2.32 будет 49; считать по closure своего дерева, см. «tools-closure» в глоссарии.)
 - Причина: `doins`/`doins -r` пишут в последний `insinto`. В `src_install` перед блоком staging
   `tools` стоял `insinto "/${libdir}/docs"`, и closure уехал в `docs/tools`.
@@ -282,6 +282,98 @@
 - Что смотреть в логе последовательно: `ninja: error:|CMake Error|error:` → блок `* ERROR … failed
   (<фаза> phase)` → `Call stack:` → «Working directory» и `S:` (там же путь к `temp/environment`).
 
+
+## ebuild-фазы и Manifest без root: приватный PORTAGE_CONFIGROOT (2026-12-26, линия SOLIDCRAFT-EBUILD)
+- Назначение: гонять `ebuild … manifest|setup|unpack|prepare`, когда `sudo` нельзя вводить
+  (DISTDIR `/var/cache/distfiles` принадлежит группе `portage`, юзер в неё не входит), и когда
+  нечего делать в системном DISTDIR.
+- Использование: `mkdir -p /var/tmp/cfgroot/etc/portage/repos.conf`, в
+  `/var/tmp/cfgroot/etc/portage/make.conf` — `DISTDIR=/var/tmp/sc-dist`, `PORTAGE_TMPDIR=/var/tmp/portage-sc`;
+  `make.profile` — symlink на реальный; `repos.conf/gentoo.conf` = `location = /var/db/repos/gentoo`
+  (без `sync-type`: значение `null` не поддерживается и печалит warning). Затем
+  `PORTAGE_CONFIGROOT=/var/tmp/cfgroot ebuild <абсолютный-путь-к-эбилду> manifest`.
+- Границы: категория эбилда должна быть известна из masters — на вымышленной категории
+  (`dev-probe/…`) portage ругается «category is not listed in …/categories» и падает невнятным
+  `KeyError: '<cpv>'` в `manifest.py:708`; env `DISTDIR=…` без CONFIGROOT не работает (settings
+  берут make.conf). Дисты, скачанные в приватный DISTDIR, корневой portage не видит: перед merge
+  их надо `rsync`-нуть в настоящий DISTDIR (хэши Manifest от этих же файлов, совпадут).
+- см. `docs/plans/recipes/media-gfx-solidcraft-add-recipe.md`.
+
+## Офлайн-резолв графа cargo без merge: повторить cargo_src_unpack руками (2026-12-26, линия SOLIDCRAFT-EBUILD)
+- Назначение: проверить, что `CRATES` в эбилде полный и что git/path-подмены попадают в граф, - без
+  компиляции (секунды) и без root. Ловит отсутствующий crate, неверную версию и промах по
+  подкаталогу архива.
+- Использование: (1) каждый `*.crate` из DISTDIR -> `tar -x -C $VENDOR`, затем в каждый каталог
+  `.cargo-checksum.json` вида `{"package": "<sha256 файла>", "files": {}}` - ровно как
+  `cargo_crate_unpack`; (2) `config.toml` как `cargo_gen_config`: `[source.gentoo] directory =
+  "$VENDOR"`, `[source.crates-io] replace-with = "gentoo"`, `local-registry = "/nonexistent"`,
+  `[net] offline = true`; (3) `CARGO_HOME=$CH cargo metadata --offline --format-version 1`. Git-архив
+  из SRC_URI (`-> <repo>-<sha>.gh.tar.gz`) `unpack` раскладывает в `${WORKDIR}/<repo>-<sha>`.
+  Для git-зависимостей `[patch]` в конфиг писать только если они заданы в `[dependencies]`; если
+  апстрим привёл их через `[patch.crates-io]` - см. следующий рецепт, а конфиг остаётся без patch.
+- Номер-якорь этого выпуска: Cargo.lock = 939 пакетов, из них 813 реестровых (-> `CRATES`), 115
+  path (`crates/*`, `solidcore/*`, `vendor/*`), 11 git (wgpu/naga 30.0.2 @ `b658cd09…`).
+  Генерация CRATES: `name-version` у каждого `[[package]]` с
+  `source = "registry+https://github.com/rust-lang/crates.io-index"`. После правки Cargo.toml резолв
+  даёт 938 пакетов (813 реестровых + 125 path) - один git-дубль из лока исчезает.
+## unbundle C-библиотек в Rust-пакетах: ZSTD_SYS_USE_PKG_CONFIG + удаление bundled .c (2026-12-26)
+- Назначение: выполнить «использовать системные зависимости» там, где crate это умеет, и сделать
+  это проверяемым, а не на веру.
+- Использование: `export ZSTD_SYS_USE_PKG_CONFIG=1` + `app-arch/zstd:=` в RDEPEND +
+  `find "${ECARGO_VENDOR}"/zstd-sys-*/ -name '*.c' -delete` (в ::gentoo - в `src_compile`, у
+  solidcraft - в `src_prepare`, чтобы падать раньше). В `build.rs` zstd-sys 2.1.3 эта ветка идёт
+  до компиляции bundled-кода и содержит
+  `pkg_config::…probe("libzstd").expect(...)`, т.е. отсутствующая системная библиотека = падение
+  сборки, а удалённые .c гарантируют, что скомпилировать её заново нечем.
+- Границы: только zstd. У `ring` и `rquickjs-sys` системного маршрута нет (у rquickjs-sys
+  единственный build-dep `cc`, bindgen в lock 0 раз ⇒ clang не нужен); `flate2`/`zip`/`image`
+  и так pure-Rust (miniz_oxide, не zlib). ::gentoo-прецедент: `dev-python/uv` (:91,95),
+  `dev-python/polars`.
+
+## git-зависимость, приведённая через [patch.crates-io]: GIT_CRATES бессилен, править Cargo.toml (2026-12-26, линия SOLIDCRAFT-EBUILD)
+- Назначение: когда апстрим берёт crate из git не в `[dependencies]`, а через
+  `[patch.crates-io] wgpu = { git = "...", rev = "..." }`, обычный приём `GIT_CRATES`
+  (приём `app-editors/zed`) НЕ работает, и эбилд надо писать иначе.
+- Использование: (1) fetch архива репозитория по коммиту как обычной строки SRC_URI:
+  `https://github.com/<owner>/<repo>/archive/<sha>.tar.gz -> <repo>-<sha>.gh.tar.gz`
+  (`cargo_src_unpack` распаковывает не-.crate дисты в `${WORKDIR}`, каталог = `<repo>-<sha>`);
+  (2) в `src_prepare` sed'ом заменить обе записи `[patch.crates-io]` на
+  `path = "${WORKDIR}/<repo>-<sha>/<crate>"` и проверить, что `grep -c 'git = "' Cargo.toml` == 0
+  (по rev проверять нельзя: путь замены содержит тот же rev).
+- Почему так: cargo ищет `[patch]` по источнику самой зависимости. В конфиге eclass'а блок
+  `[patch.'https://github.com/gfx-rs/wgpu']` (его даёт `GIT_CRATES`) адресует git-источник, а он
+  у wgpu появляется только из результата другого patch, и цепочку crates-io -> git -> path cargo
+  не разворачивает: offline-резолв падает на «unable to update
+  https://github.com/gfx-rs/wgpu?rev=b658…: can't checkout from …: you are in the offline mode».
+  С sed'ом тот же прогон даёт весь граф (938 пакетов: 813 реестровых + 125 path, из них 11 wgpu/naga
+  из архива), а `Cargo.lock` cargo переписывает сам — поэтому `--locked/--frozen` не передаём
+  (`--frozen` eclass ставит только в `cargo_src_install`, мы им не пользуемся).
+- Границы: при `GIT_CRATES` eclass дополнительно печатал бы неиспользованные patch-блоки; без него
+  `ECARGO_*`-конфиг чист. Правку надо дублировать на каждый git-источник манифеста.
+
+## Имена cargo-feature'ов и план сборки — проверить без компиляции (2026-12-26, линия SOLIDCRAFT-EBUILD)
+- Назначение: убедиться, что `--no-default-features --features "<список из эбилда>"` — это настоящие
+  feature'ы выбранного `-p` пакета, и что под них хватает дистов, не запуская компилятор.
+- Использование: в `${S}` после `ebuild … unpack prepare configure` (конфиг eclass'а уже в
+  `${WORKDIR}/cargo_home/config.toml`): `cargo tree --offline -p <pkg> --no-default-features
+  --features "<тот же список>"` — 2775 строк для `-p solidcraft` и 2001 для `-p solidcraft-cli`;
+  с выдуманным именем cargo отвечает `error: the package 'solidcraft-cli' does not contain this
+  feature: …`, т.е. метод различает. Для проверки C-части — точечные `cargo build --offline
+  -p zstd-sys` (виден `-L native=/usr/lib64 -l zstd`) и `-p ring -p rquickjs-sys` (последний даёт
+  `-l static=quickjs`, т.е. C собирается из crate'а).
+- Границы: `cargo tree`/`metadata` не проверяют codegen и линковку; полный билд так не заменяется.
+
+## Тяжёлый cargo-прогон на занятой RAM-коробке: cgroup-лимит + detached (2026-12-26)
+- Назначение: дать сборке максимум памяти, не убив соседей (на коробке без swap при
+  `MemAvailable` 1.3–4 GiB обычный `cargo build` зовёт OOM-killer по всей системе).
+- Использование: `systemd-run --user --scope -p MemoryMax=3500M -p MemorySwapMax=0 cargo build
+  --offline -j 2 …` — при превышении ядро убивает процессы только этого scope; чтобы прогон жил после
+  окончания вызова инструмента, оборачивать в `setsid nohup … &` (обычный фоновый shell harness
+  приносит scope в жертву: процесс умирает с rc=143, и это не OOM).
+- Границы: `rc=143` от `systemd-run` =Scope убит (внешний timeout или cleanup shell'а), а не нехватка
+  памяти; признак нехватки — `Memory journal`/`Killed` в логе сборки. Проходится только профиль dev
+  (`cargo build` без `--release`): release+thin-LTO на solidcore просит больше 3.5 GiB и в лимит не
+  попадает.
 
 ## Глоссарий терминов
 

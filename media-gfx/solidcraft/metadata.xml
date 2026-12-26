@@ -1,0 +1,64 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE pkgmetadata SYSTEM "https://www.gentoo.org/dtd/metadata.dtd">
+<pkgmetadata>
+	<!-- No <maintainer>: a personal overlay (github.com/Sokol08/sokol08-overlay), not a
+	     Gentoo package, and no proxy-maintainer has adopted it. Nobody's address is
+	     invented here; if this is ever upstreamed to an official overlay, it needs one
+	     (the Gentoo convention would be the proxy-maintainers project). -->
+	<longdescription lang="en">
+		SolidCraft is a parametric 3D CAD application written in pure Rust: its own B-rep
+		kernel (solidcore, a Rust port of NVIDIA's SMLib), a constrained sketcher with a
+		solver, a parametric feature timeline, assemblies, sheet metal, drawings, and
+		STEP/IGES/3MF/STL/OBJ/glTF exchange. The same tree builds the desktop window (egui
+		+ wgpu) and solidcraft-cli, a headless command runner and MCP server for agents.
+
+		This ebuild compiles both programs from the release sources; none of upstream's
+		prebuilt AppImage/deb/rpm/flatpak/snap artifacts is used, and nothing is fetched at
+		build time (all 813 crates of Cargo.lock are distfiles). Upstream's egui, winit,
+		gerber-parser and OCCT-bridge forks (vendor/) and the solidcore subtree are
+		path-dependencies, so they are not replaced by dev-rust/* packages. wgpu and naga
+		are pinned by upstream to a git rev (its fix for the empty Vulkan descriptor pool
+		that crashes older Intel drivers); they are fetched as one GitHub archive of that
+		commit and their [patch.crates-io] entries are rewritten to paths in src_prepare.
+		The GIT_CRATES form that app-editors/zed uses in ::gentoo does not work here: cargo
+		looks up [patch] by the source of the dependency itself and does not chain
+		crates-io - git - path.
+
+		Of the C code in the graph only zstd is substituted with the system library
+		(ZSTD_SYS_USE_PKG_CONFIG, with the bundled C sources of zstd-sys deleted so the
+		substitution is provable rather than assumed); QuickJS and ring compile from their
+		crates. OpenSSL, zlib, bzip2, lzma, expat, freetype, harfbuzz, fontconfig and curl
+		are not used at all - text rendering, TLS and the archive formats are all Rust. The
+		windowing and GPU libraries (wayland, X11/xcb, xkbcommon, Vulkan or EGL/GL) are
+		dlopened at run time, so RDEPEND names them without a USE flag: upstream compiles
+		both window backends unconditionally, and a flag would only hide runtime libraries.
+	</longdescription>
+	<upstream>
+		<remote-id type="github">tangency-labs/solidcraft</remote-id>
+		<bugs-to>https://github.com/tangency-labs/solidcraft/issues</bugs-to>
+		<changelog>https://github.com/tangency-labs/solidcraft/releases</changelog>
+		<doc>https://docs.solidcraft.io/</doc>
+	</upstream>
+	<use>
+		<flag name="cadir">Read the FreeCAD, Rhino, OpenUSD and IGES bodies of imported files as
+			exact B-rep shapes: the cadir feature of both programs chains to solidcraft-io's and
+			cadmpeg's cadir, which is the only user of the solidcore-cadir crate. Without it those
+			formats still import, but their bodies come in as the meshes the file shows them with.</flag>
+		<flag name="gui">Build and install the desktop application (-p solidcraft:
+			eframe/egui/winit/wgpu/naga, accesskit, rfd file dialogs, the keyring client) beside the
+			headless CLI, with its .desktop file, icons, mime types and metainfo. Without it only
+			solidcraft-cli is built, so the egui/wgpu stack is never compiled.</flag>
+		<flag name="mesh-convert">Compile the Convert Mesh Standard method and its Repair option
+			(the mesh-convert feature of crates/engine, still solidcore-based).</flag>
+		<flag name="raytrace">Compile the CPU raytracer that the Render operations use (the
+			raytrace-cpu feature, upstream's default in both program roots).</flag>
+		<flag name="render-library">Compile the authored texture and HDR environment bytes
+			(the bundled-render-library feature of crates/engine) into the program, which is where
+			the Render operations take their materials from. Without it the commands and their
+			metadata are still there, only the bundled library is not.</flag>
+		<flag name="usage-stats">Compile the anonymous usage statistics of docs/privacy.md:
+			the per-command counter, the notice, the network code and the endpoint. Upstream
+			has it in the application's default features; here it is off by default, so a
+			build from a package manager sends nothing unless the owner asks for it.</flag>
+	</use>
+</pkgmetadata>
