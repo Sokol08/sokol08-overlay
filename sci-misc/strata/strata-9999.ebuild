@@ -19,9 +19,8 @@
 #   - KEYWORDS="": a moving tree is not a tested release, see its own comment;
 #   - no S= at all: git-r3 checks the clone out into ${WORKDIR}/${P}, which is already
 #     Portage's default S, see the comment where SRC_URI used to stand;
-#   - PATCH_PV: files/ keeps the two patches under release names (0.2.40 since the bump),
-#     and the live
-#     ebuild asks for exactly those names, see PATCH_PV;
+#   - PATCH_PV: files/ keeps the two patches under release names (0.2.44 since the wave),
+#     and the live ebuild asks for exactly those names, see PATCH_PV;
 #   - the commit that 0.2.28 names from its tag is measured from the clone here:
 #     strata_tree_commit() runs `git -C ${S} rev-parse HEAD`, and feeds the same three
 #     places - the component's BUILD.json "source", package_engine's --build-id, and
@@ -29,11 +28,11 @@
 # Comments that state a 0.2.28 fact (a file:line of that tree, the 526 packages of its
 # Cargo.lock) describe the release this machinery was derived from. A live ebuild has no
 # tree of its own to describe, so a fact below says where it was measured: the live tree
-# was last re-read against main's tip b931c30634583e5db46bb8ef95433b13d588c249
-# (2026-12-24), which is NEWER than the v0.2.40 tag
-# (715c2c3b1d19d4b87b1a930e20a3286d25765d11) that strata-0.2.40.ebuild builds - so this
-# file and that one no longer describe one and the same tree, and a number quoted from
-# the tag is a fact about the tag, not a promise about the tree being merged. What
+# was last re-read against main's tip 464a7bde8c67caf98a65a971fa8bc9856720941c
+# (2026-12-27, git ls-remote), which IS refs/tags/v0.2.44^{} - the very tree
+# strata-0.2.44.ebuild builds - so this file and that one describe one and the same tree
+# again (like the v0.2.40 pair did while 0.2.40 was current). A number quoted below is a
+# fact about that tree, not a promise about the next main. What
 # protects them while main drifts: the grep guard of the wmma patch makes it a no-op
 # once upstream fixes the typedef, src_prepare re-reads ENGINE_PV from the tree, and
 # PATCHES is deliberately NOT guarded, so a stale updater-feed patch fails the merge with
@@ -48,42 +47,47 @@
 #
 #
 # WHAT WAS RE-READ ON THE LIVE TREE - main's tip
-# b931c30634583e5db46bb8ef95433b13d588c249 (git ls-remote: HEAD -> refs/heads/main, read
-# 2026-12-24; that commit is dated 2026-12-23T20:05+01:00, "integration: align glimmer
-# vision and nemochonk metal tree with verified 0.2.41 build"). main is AHEAD of
-# refs/tags/v0.2.40^{} = 715c2c3b1d19d4b87b1a930e20a3286d25765d11, the tree of
-# strata-0.2.40.ebuild, so the two ebuilds of this package really do build different
-# trees now, and every number below is a measurement of main, not of the tag.
-# ENGINE_PV is 0.1.93 in that tree (engine/CMakeLists.txt:13; 0.1.92 at v0.2.40, 0.1.81 at
-# v0.2.32) - src_prepare re-reads it from ${S} whatever main says, so the number here only
-# states where the claim was checked. The option(STRATA_*) inventory under engine/ measured
-# there is 53 unique names (grep -ho 'option(STRATA_[A-Z0-9_]*' over engine/, sort -u; the
-# older note in this file counted 63 with a wider grep over more than engine/, so do not
-# read those two numbers as a delta of 10). What actually matters was checked name by
-# name: all 26 -DSTRATA_* tokens this ebuild really passes (the grep excludes the comment
-# that only names -DSTRATA_GGML_DIR in prose) are declared in that tree - 20 of them in
-# engine/ (option()/set()), the rest in the vision project of terminal/tools/vision; the
-# 0.2.28 facts about absent MMQ switches and about there being no system-ggml switch were
-# not re-checked on main because this ebuild passes no such -D.
+# 464a7bde8c67caf98a65a971fa8bc9856720941c (git ls-remote: HEAD -> refs/heads/main, read
+# 2026-12-27) IS refs/tags/v0.2.44^{} - the very tree strata-0.2.44.ebuild builds, so
+# release tree and live tree are byte-identical again (like the v0.2.40 pair was while
+# 0.2.40 was current) and every reading of the Strata-0.2.44 tarball applies to this
+# clone without re-measuring it; the notes below say where a number was measured the
+# same way as before. The previous re-read (2026-12-24, tip b931c30634583e5db46bb8ef95433b13d588c249,
+# "integration: align glimmer vision and nemochonk metal tree with verified 0.2.41
+# build") had main AHEAD of v0.2.40; main has moved since, and v0.2.44 (published
+# 2026-12-25) was cut at today's tip.
+# ENGINE_PV is 0.1.96 in that tree (engine/CMakeLists.txt:13; 0.1.93 at the 2026-12-24
+# tip b931c306, 0.1.92 at v0.2.40, 0.1.81 at v0.2.32) - src_prepare re-reads it from ${S}
+# whatever main says, so the number here only states where the claim was checked. The
+# option(STRATA_*) inventory under engine/ measured there is 53 unique names - the same
+# count and the same sorted name list as 0.2.40's (the older note in this file counted
+# 63 with a wider grep over more than engine/, so do not read those two numbers as a
+# delta). What actually matters was checked name by name: all 26 -DSTRATA_* tokens this
+# ebuild really passes (the grep excludes the comment that only names -DSTRATA_GGML_DIR
+# in prose) are declared in that tree - 20 of them in engine/ (option()/set()), the rest
+# in the vision project of terminal/tools/vision; the 0.2.28 facts about absent MMQ
+# switches and about there being no system-ggml switch were not re-checked because this
+# ebuild passes no such -D.
 # The desktop side still matches the ebuild there: app/desktop/src-tauri/Cargo.lock holds
-# 526 [[package]] entries with tauri 2.12.4 at :3846-3847, so the "526 in ${MY_PV}" ewarn
-# of src_unpack is not stale (re-read 2026-12-24); engine/third_party/ggml/VERSION.txt
-# still pins 3cf03257f219afbe7334045ff7c6a06ac68c627d, so the vendored ggml is unchanged;
-# and the Control staging still finds its upstream constants - running the clone's own
-# tools/packaging/package_terminal.py at that tip resolves PAYLOAD (10 items) and
+# 526 [[package]] entries with tauri 2.12.4 at :3846-3847 (the lock differs from the
+# v0.2.40 one by ONE line, the shell's own package version at :3628), so the "526 in
+# ${MY_PV}" ewarn of src_unpack is not stale (re-read 2026-12-27); engine/third_party/ggml/
+# VERSION.txt still pins 3cf03257f219afbe7334045ff7c6a06ac68c627d, so the vendored ggml
+# is unchanged; and the Control staging still finds its upstream constants - running the
+# tree's own tools/packaging/package_terminal.py resolves PAYLOAD (10 items) and
 # TOOLS_SUBSET (3) without a single missing file, add_installer/build_commit are still
-# there and _source_version() reports 0.1.93. The clone has no .gitmodules (hence
-# EGIT_SUBMODULES=() is a defence, not a fix).
-# Both patches apply on that tip: `patch -p1 -d <the b931c306 clone> --dry-run -F0` gives
-# rc=0 for files/strata-0.2.40-disable-updater.patch (terminal/strata_cli/update_cmd.py,
+# there and _source_version() reports 0.1.96. The release tree has no .gitmodules
+# (checked 2026-12-27), hence EGIT_SUBMODULES=() is still a defence, not a fix.
+# Both patches apply on that tip: `patch -p1 -d <the 0.2.44 tree> --dry-run -F0` gives
+# rc=0 for files/strata-0.2.44-disable-updater.patch (terminal/strata_cli/update_cmd.py,
 # app/desktop/src-tauri/tauri.conf.json) and for ...-wmma-bf16.patch
 # (engine/src/prefill/wmma_gemm.cu, engine/src/prefill/kernels.cu,
 # engine/include/strata/kernels/hip_unsloth_wmma.hpp), printing only the "checking file"
 # lines: GNU patch names a hunk that moved ("succeeded at", "with fuzz", "offset") and
 # none of that appears, so every hunk is on its own anchor and PATCH_PV stays on the
-# release (0.2.40) names. Re-check this pairing whenever main moves - a live branch gives
-# no notice (measured 2026-12-24; the -F0 flag was used exactly so that a fuzz-free fit is
-# the thing being asserted).
+# release (0.2.44) names. Re-check this pairing whenever main moves - a live branch gives
+# no notice (measured 2026-12-27, same -F0 assertion as on b931c306 on 2026-12-24; the
+# -F0 flag was used exactly so that a fuzz-free fit is the thing being asserted).
 # The wmma grep guard still fires at that tip: wmma_gemm.cu:508 keeps "typedef __bf16
 # hb16 __attribute__((ext_vector_type(16)));", upstream has NOT fixed the defect, so the
 # patch still does real work; the same 5 typedef sites the patch touches are still in the
@@ -141,8 +145,8 @@
 # WHAT CHANGED IN 0.2.16+, verified in the v0.2.28 tree (/tmp/opencode/strata-028) and
 # NOT in the old 0.2.15 names this ebuild used to carry:
 #   - The engine's CMake project is engine/CMakeLists.txt (project(strata VERSION
-#     0.1.93 at main's tip b931c306 (measured 2026-12-24), 0.1.92 at v0.2.40, 0.1.81 in
-#     v0.2.32), cmake_minimum_required
+#     0.1.96 at main's tip 464a7bde = v0.2.44 (measured 2026-12-27), 0.1.93 at b931c306
+#     (2026-12-24), 0.1.92 at v0.2.40, 0.1.81 in v0.2.32), cmake_minimum_required
 #     3.24); the repo root has no CMakeLists.txt
 #     at all, the terminal moved to terminal/, so CMAKE_USE_DIR is set in src_prepare.
 #   - llama.cpp's MMQ prompt kernels are GONE from the tree: engine/CMakeLists.txt:108
@@ -229,7 +233,8 @@
 #
 # CRATES ARE NOT OFFLINE-READY - READ BEFORE ADDING A SRC_URI LINE.
 # app/desktop/src-tauri/Cargo.lock of 0.2.28 has 526 packages (tauri 2.12.4; re-read at
-# main's tip b931c306 on 2026-12-24: still 526, still tauri 2.12.4) and Cargo.toml sets
+# main's tip b931c306 on 2026-12-24 and again at main's tip 464a7bde = v0.2.44 on
+# 2026-12-27: still 526, still tauri 2.12.4) and Cargo.toml sets
 # rust-version = "1.77"; ::pf4public ships the crates of its builds as
 # one vendor archive in a GitHub release of ITS overlay, folder strata/<old PV>. That
 # archive does not exist for 0.2.28 (checked 2026-12-05 with curl -I, HEAD only:
@@ -260,14 +265,16 @@ MY_PV="${PV%%-r*}"	# patch and launcher file names must not follow a -rN bump
 
 # PATCH_PV: the files/ names of the patches this live ebuild applies. files/ holds them
 # under release names, and the live ebuild asks for the newest release's names:
-# files/strata-0.2.40-disable-updater.patch and files/strata-0.2.40-wmma-bf16.patch -
-# the same pair the 0.2.40 release ebuild uses, so release and live stay on one patch.
-# The 0.2.28/0.2.29/0.2.32 copies under files/ were left untouched as history. Both 0.2.40
-# files apply to the live tree as it stands: `patch -p1 -d <clone of main> --dry-run -F0`
-# against b931c30634583e5db46bb8ef95433b13d588c249 (measured 2026-12-24, against the live
-# branch itself, not against the v0.2.40 tree) returns rc=0 and prints only the
-# "checking file" lines - no "succeeded at", no "with fuzz", no "offset" - i.e. every
-# hunk of both patches still sits on its own anchor, with -F0 allowing no fuzz at all.
+# files/strata-0.2.44-disable-updater.patch and files/strata-0.2.44-wmma-bf16.patch -
+# the same pair the 0.2.44 release ebuild uses, so release and live stay on one patch
+# (main's tip 464a7bde, read 2026-12-27, IS v0.2.44^{} - release and live are one tree
+# again). The 0.2.28/0.2.29/0.2.32/0.2.40 copies under files/ were left untouched as
+# history. Both 0.2.44 files apply to the live tree as it stands: `patch -p1 -d <the
+# 0.2.44 tree> --dry-run -F0` (measured 2026-12-27 on the release tree, byte-identical
+# to the clone; the same bodies were proved on the b931c306 clone on 2026-12-24 before
+# either name existed) returns rc=0 and prints only the "checking file" lines - no
+# "succeeded at", no "with fuzz", no "offset" - i.e. every hunk of both patches still
+# sits on its own anchor, with -F0 allowing no fuzz at all.
 # This is still the one place where 9999 does NOT follow ${PV} (PV is 9999); it is a
 # documented deviation, not an oversight. A live branch drifts, so this pairing has an
 # expiry date: when a hunk stops landing, rebase the body onto that tree, put the result
@@ -276,7 +283,7 @@ MY_PV="${PV%%-r*}"	# patch and launcher file names must not follow a -rN bump
 # the new file which commit it was rebased against and where its anchors were re-read.
 # No fuzz tolerance is added to the ebuild either way: a patch that no longer matches is
 # evidence that the live tree moved, not something to paper over.
-PATCH_PV="0.2.40"
+PATCH_PV="0.2.44"
 
 REPO="https://github.com/Niko1221/Strata"
 
@@ -286,11 +293,13 @@ REPO="https://github.com/Niko1221/Strata"
 #   EGIT_BRANCH    - main. Checked, not assumed: `git ls-remote --symref
 #                    https://github.com/Niko1221/Strata HEAD` printed
 #                    "ref: refs/heads/main	HEAD" with the sha line
-#                    b931c30634583e5db46bb8ef95433b13d588c249 (measured 2026-12-24), i.e. the
-#                    repository's HEAD really is main. Naming the branch keeps this ebuild on
+#                    464a7bde8c67caf98a65a971fa8bc9856720941c (measured 2026-12-27; the
+#                    previous reading was b931c306..., 2026-12-24), i.e. the repository's
+#                    HEAD really is main. Naming the branch keeps this ebuild on
 #                    the development line if upstream ever flips the default branch.
-#   EGIT_SUBMODULES=() - the tree has no .gitmodules (checked in a clone of b931c306), and
-#                    git-r3 reads an UNSET list as "all submodules": the empty list pins
+#   EGIT_SUBMODULES=() - the tree has no .gitmodules (checked in a clone of b931c306 and
+#                    again in the v0.2.44 tree, 2026-12-27), and git-r3 reads an UNSET list
+#                    as "all submodules": the empty list pins
 #                    the clone to none, so a submodule that appears on main later cannot
 #                    start pulling third-party code that no phase of this ebuild builds.
 #   EGIT_CLONE_TYPE is deliberately NOT set: the eclass already defaults to "single"
@@ -315,7 +324,7 @@ REPO="https://github.com/Niko1221/Strata"
 # built. The record of one merge is the commit read back from the clone
 # (strata_tree_commit) into BUILD.json "source", into package_engine's --build-id and
 # into the Control's COMMIT file. This file was checked against main's tip
-# b931c30634583e5db46bb8ef95433b13d588c249 on 2026-12-24; a later merge can build a tree
+# 464a7bde8c67caf98a65a971fa8bc9856720941c (= v0.2.44^{}) on 2026-12-27; a later merge can build a tree
 # this file has never seen, and then the guards named in the header (the unguarded
 # PATCHES, the wmma grep guard, the re-read ENGINE_PV, the closure checks in
 # strata_stage_control) are what makes such a merge fail loudly instead of quietly.
@@ -371,7 +380,7 @@ SRC_URI="
 # i.e. ${WORKDIR}/strata-9999 - so the default works and the snapshot's
 # ${WORKDIR}/Strata-<sha> folder name is gone with the snapshot. Every path below is
 # written relative to ${S}, not to a folder name, and each of the four the phases really
-# need was re-checked in the b931c306 clone: engine/CMakeLists.txt (CMAKE_USE_DIR, and
+# need was re-checked in the 464a7bde tree (= v0.2.44, 2026-12-27): engine/CMakeLists.txt (CMAKE_USE_DIR, and
 # ENGINE_PV), terminal/tools/vision/CMakeLists.txt (the second configure pass),
 # app/desktop/src-tauri/Cargo.toml+Cargo.lock (the desktop vendor path of src_unpack),
 # and tools/packaging/package_terminal.py (the Control staging) - all present. ${BUILD_DIR}
@@ -520,7 +529,7 @@ DOCS=( README.md docs/AMD_HIP.md tools/packaging/ENGINE-COMPONENT.md )
 # grep guard in src_prepare, and files/strata-0.2.28-ggml-wmma-bf16.patch is NOT used:
 # its target (third_party/strata-ggml/ggml/src/ggml-cuda/mma.cuh) does not exist in
 # 0.2.28 (see the header).
-# PATCH_PV, not ${PV}: the patch lives in files/ under its release name (0.2.40 now, see PATCH_PV
+# PATCH_PV, not ${PV}: the patch lives in files/ under its release name (0.2.44 now, see PATCH_PV
 	# above). Unguarded on purpose - a live tree whose update_cmd.py drifted away from
 	# this patch must fail here, not ship a package that fetches an unsigned feed.
 PATCHES=( "${FILESDIR}/${PN}-${PATCH_PV}-disable-updater.patch" )
@@ -1034,8 +1043,10 @@ src_unpack() {
 			# rewrites exactly that one line). So on refusal retry without --locked: cargo
 			# repairs the lock in ${S} and vendors the resolution it actually used, which
 			# is what the offline build afterwards needs. v0.2.40 turned out to carry the same
-			# broken lock inside a TAG, so strata-0.2.40.ebuild repeats this retry
-			# (measured 2026-12-24: the strict call there dies in unpack, rc=101).
+			# broken lock inside a TAG, and so does v0.2.44 (the entry still sits at
+			# :4263-4267 of the release lock, index read 2026-12-27), so strata-0.2.44.ebuild
+			# repeats this retry (measured 2026-12-24: the strict call there dies in unpack,
+			# rc=101).
 			if ! (
 				CARGO_HOME="${fetch_home}" CARGO_NET_OFFLINE=false \
 				"${CARGO:-cargo}" vendor --locked \
@@ -1092,9 +1103,9 @@ src_prepare() {
 		# deliberately left alone: unreachable for gfx1100/gfx1201). Nothing is patching
 		# the vendored ggml here: 0.2.28 has no CUDA/ROCm ggml kernels of its own to fix
 		# (find -name mma.cuh over the release: empty), so no such patch is referenced.
-		# PATCH_PV (see the variable): the file under files/ carries the release name (0.2.40) of
-		# this patch, and that pair was last proved against main's tip b931c306 (2026-12-24)
-		# with -F0, so no hunk had moved. The grep guard above is what lets a live tree that
+		# PATCH_PV (see the variable): the file under files/ carries the release name (0.2.44) of
+		# this patch, and that pair was last proved against main's tip 464a7bde = v0.2.44^{}
+		# (2026-12-27, on the byte-identical release tree) with -F0: no hunk had moved. The grep guard above is what lets a live tree that
 		# fixed the typedef skip it instead of failing on a stale patch.
 		eapply "${FILESDIR}/${PN}-${PATCH_PV}-wmma-bf16.patch"
 	fi
@@ -1105,8 +1116,9 @@ src_prepare() {
 	fi
 
 	# the engine version, for the component folder name and its manifest: the CMake
-	# project version of engine/CMakeLists.txt (0.1.93 at main's tip b931c306, measured
-	# 2026-12-24; 0.1.92 at v0.2.40, 0.1.81 in v0.2.32), NOT ${PV}.
+	# project version of engine/CMakeLists.txt (0.1.96 at main's tip 464a7bde = v0.2.44,
+	# measured 2026-12-27; 0.1.93 at b931c306 on 2026-12-24; 0.1.92 at v0.2.40, 0.1.81 in
+	# v0.2.32), NOT ${PV}.
 	ENGINE_PV=$(sed -n 's/^[[:space:]]*project([^)]*VERSION[[:space:]]*\([0-9][0-9.]*\).*/\1/p' \
 		"${S}/engine/CMakeLists.txt" | head -n 1)
 	if use cuda || use hip; then
@@ -1154,7 +1166,8 @@ src_compile() {
 			# strata-device (engine/cmake/strata_gpu_engine.cmake:23 on HEAD main).
 			# strata-load / strata-concurrent / strata-overlap are deliberately NOT
 			# requested: upstream #6731 gated them under if(STRATA_BUILD_TESTS)
-			# (:31-40 on HEAD main, same in the v0.2.40 tree), while v0.2.32 still had
+			# (:31-40 in the v0.2.40 tree; the same gate at :31-44 in v0.2.44 = HEAD main,
+			# re-anchored 2026-12-27), while v0.2.32 still had
 			# them ungated (:28,31,35 - which is why older ebuilds named them safely).
 			# With STRATA_BUILD_TESTS=OFF (every USE=-test build) ninja refuses the list
 			# and the merge dies before a single HIP source is compiled:

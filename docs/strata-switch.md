@@ -742,6 +742,9 @@ emerge -av sci-misc/strata         # equery/portageq покажут pf4public 99
 
 ## 10. Ревизия под `0.2.40` (2026-12-24); live на `git-r3` — в 10.12, падение merge — в 10.13
 
+> **[0.2.40]** Раздел — снимок под v0.2.40 (номера якорей, счёт 48/50 у tools, «live новее
+> релиза»). Актуальная ревизия — **раздел 11** (2026-12-27, под v0.2.44).
+
 Позиция D линии STRATA-UPDATE-2. Правки этого файла + `docs/strata-engines-readiness.md`; пакет,
 `/etc`, git-индекс не трогались, `emerge`/фазы/сборка не запускались.
 
@@ -1100,3 +1103,105 @@ raw-замер HEAD: `curl https://raw.githubusercontent.com/Niko1221/Strata/mai
   подраздела **повторный merge/compile на этой карте не выполнялся**: фикс сборкой не подтверждён и
   за проверенный выдаваться не должен. Подтверждение — за владельцем (повтор `emerge` при своём
   профиле + команда сверки состава `/usr/bin` из строки 13 таблицы 10.9).
+
+## 11. Ревизия под `0.2.44` (2026-12-27, волна STRATA-UPDATE-3)
+
+Волна до последнего тега: **v0.2.44** (0.2.41–0.2.43 пропущены намеренно — как 0.2.40 пропускал
+0.2.33..0.2.39 и хотфикс 0.2.36.1). Все старые эбилды в дереве (0.2.28/0.2.29/0.2.32/0.2.40),
+прунинга не было до первого успешного merge новой. Правки — только файлы пакета и доки; full-emerge
+не запускался (по рецепту достаточно фаз, см. 11.5).
+
+### 11.1 Дерево и версионный фундамент
+
+| предмет | факт на 2026-12-27 (чтение) |
+|---|---|
+| метка | `refs/tags/v0.2.44` = **`4e98756a51a61b88bac9acf56c0c78f8ae643e24`** (sha АННОТИРОВАННОГО ОБЪЕКТА — конвенция `STRATA_TAG_COMMIT`), опубликована 2026-12-25T19:16:59Z; `refs/tags/v0.2.44^{}` = `464a7bde8c67caf98a65a971fa8bc9856720941c` |
+| идентичность деревьев **[снимок 10.1 перестал действовать]** | `v0.2.44^{}` **=` tip `refs/heads/main`** на 2026-12-27 (перечитано `git ls-remote`) ⇒ релизное дерево `strata-0.2.44.ebuild` и live-дерево `strata-9999.ebuild` снова **одно и то же** (как пара было, пока актуальным был v0.2.40/`715c2c3b…`). Замечание 10.1 «live ≠ фиксированная версия» [0.2.40-era] снова не про эту пару |
+| `ENGINE_PV` | **0.1.96** (`engine/CMakeLists.txt:13 project(strata VERSION 0.1.96)`); каталог компонента `0.1.96-linux-x86_64-hip-rx7900`. Лестница: 0.2.28 → 0.1.75.0 · 0.2.29 → 0.1.77 · 0.2.32 → 0.1.81 · пин 4f07a6b1 → 0.1.83 · 0.2.40 → 0.1.92 · **0.2.44 → 0.1.96**. Бейдж тела релиза («engine 0.1.96») и control-ассеты `strata-control-0.1.96-*` согласны — дрейфа бейджа, как у 0.2.40 (**[0.2.40]** там бейдж говорил 0.1.91 при CMake 0.1.92), нет |
+| distfile | `strata-0.2.44.tar.gz`: 61 732 483 Б, sha512 `17bca5c4…` — сверен с `Manifest` (`ebuild … manifest`; в оверлее thin-manifests, DIST-строк стало 5). Корень `Strata-0.2.44/` |
+| эбилд | `sci-misc/strata/strata-0.2.44.ebuild` — копия 0.2.40 + точечные ханки (якоря, шапка, RELEASE-блок, postinst). `IUSE`/`REQUIRED_USE`/`RESTRICT`/`RDEPEND` **не изменились** (все 5 `terminal/requirements*.txt` byte-identical 0.2.40 → 0.2.44) |
+
+### 11.2 Что в 0.2.41..0.2.44 реально сдвинуло наши якоря
+
+- `engine/CMakeLists.txt` отличается от 0.2.40 ровно **двумя хунками**: версия `:13` и вставка
+  **12 строк тест-целей** `:252-263` (cgroup_mount / hc_pad_policy / hip_ttm_budget — внутри
+  `STRATA_BUILD_TESTS`, мы их не собираем). Поэтому якоря **ниже `:251` не сдвинулись вообще**, а
+  выше — на +12: `STRATA_BUILD_SPLIT :1283→:1295`, `BUILD_LING32 :1291→:1303`, `BUILD_HY4
+  :1298→:1310` (гейт CUDA-or-HIP `:1299-1302→:1311-1314`), `BUILD_INKLING/2 :1368-1369→:1380-1381`,
+  `BUILD_HY4_FLASH :1059-1063→:1071-1075`; три probe-цели src_compile: `strata-gguf :327`,
+  `strata-dequant :330`, `strata-plan :1045` (старая тройка «:818,305,308» была устаревшей ещё для
+  0.2.40). Гейт #6731 (`strata-load/concurrent/overlap`) в `strata_gpu_engine.cmake`: регион
+  byte-identical, якорь `:31-40 → :31-44` — фикс `c7c5114` (10.13) переносится в 0.2.44 как есть.
+- `option(STRATA_*)`: **53 уникальных имени под engine/**, базис engine+terminal+tools = 64 —
+  **идентично 0.2.40** (сортированные списки diff пуст). Все наши 26 `-D` живы (22 `option()` + 4
+  `set(… CACHE …)`, те же строки); новых `-D` не добавлялось, USE-флаги не трогались.
+- Патчи `files/`: все **5 патчаемых файлов byte-identical 0.2.40 → 0.2.44**; тела ханков не менялись,
+  копии заведены как `strata-0.2.44-{disable-updater,wmma-bf16}.patch`, dry-run `-F0` rc=0 без
+  fuzz/offset (перечитано дважды: по tarball'у и в фазе `prepare`). grep-guard wmma по-прежнему
+  стреляет (`wmma_gemm.cu:508 typedef __bf16 hb16` — апстрим не починил), все 7 bf16-сайтов живы,
+  новых нет. `PATCH_PV="0.2.44"` у 9999.
+- **Прямая польза для нашего контракта RUNPATH** (нового в 0.2.15-наследии не было): апстрим с
+  0.2.41 гасит -rpath-вставки link-драйвера ROCm 10.x для Clang/HIP — `-fno-rtlib-add-rpath`
+  (`engine/cmake/strata_gpu_engine.cmake:625-631` и `terminal/tools/vision/CMakeLists.txt:91-96`,
+  оба gated на Clang). Это ровно тот $ORIGIN-only инвариант, который проверяет `package_engine.py`
+  (байт-identical к 0.2.40, отказы `:263`/`:345` на месте): теперь линию держит и апстрим, два
+  наших RPATH `-D` остаются как есть.
+- Мелкие сдвиги (ничего не меняют в компиляции/установке): `docs/AMD_HIP.md` RDNA3-note
+  `:437-438→:471-472` (текст тот же); `drafting.py` LINE_UNTESTED `:100` + docstring-заметка
+  `:212-233→:236`; `prefill.cpp` PF_FUSED hip-opt-in `:364-373→:429-440`; `engine_component.py`
+  отказ пустого списка arch — всё ещё `:375-376`; SYCL TLA_ATTN `:501-502→:499-501`.
+- Волна сама по себе — performance-работа (DMTP-5 по умолчанию на четырёх вендорах, 12_GB GPU
+  drafting, кэш многоходовых диалогов, Linux Intel Arc SYCL, фиксы GSQ-RCO/IQ3_S routing) —
+  на состав пакета не влияет.
+
+### 11.3 Tools-closure: исправленный счёт (важная поправка к **[0.2.40]** 10.1 и реестру)
+
+`package_terminal.py` byte-identical ⇒ closure не менялся: `INSTALLER_TOOLS` 12, `PAYLOAD` 10,
+`TOOLS_SUBSET` 3, `_source_version()` = 0.1.96. **Прямой счёт на этой машине** (установленный
+merge 0.2.40, `ls` и `equery f` сходятся): **48 `.py`** под `/usr/lib64/strata/tools` — это
+46 уникальных имён closure (`gguf_reader` и `strata_tokenizer` печатаются дважды: в `TOOLS_SUBSET`
+в форме `.py`, в closure без суффикса; оба дают один файл, повторный `cp` — безобидный оверрай) +
+`chat.py` + `highlight.py`. Число «48 unique / 50 .py», которое цитировали шапка 0.2.40 и реестр,
+**считало дубли печатаемых строк**; в 0.2.44-шапке и `pkg_postinst` стоит исправленное
+«48 (46 unique + 2)».
+
+### 11.4 Cargo.lock: битый time-macros приехал в тег снова
+
+`app/desktop/src-tauri/Cargo.lock` — 526 `[[package]]`, tauri 2.12.4 (`:3846-3847`), отличается от
+lock 0.2.40 ровно **одной строкой** (версия самой shell-пакетной записи `:3628`). Битая запись
+`time-macros` на месте (`:4263-4267`: version `0.2.33` при чексуме 0.2.32; index.crates.io,
+прочитан 2026-12-27: 0.2.33 не существует вовсе) ⇒ строгий `cargo vendor --locked` отказывает и
+retry без него в `src_unpack` — **обязателен для этого релиза** (фаза `unpack` это подтвердила:
+отказ rc=101 → retry → 525 каталогов вендорено, rc=0).
+
+### 11.5 Проверка без сборки (2026-12-27) и чек-лист после merge
+
+Прогонено как пользователь, без root, `DISTDIR=/tmp/opencode/strata-044/distfiles`,
+`PORTAGE_TMPDIR=/var/tmp/strata-044-verify`, артефакт фактов:
+`/tmp/opencode/strata-044/STRATA-0.2.44-FACTS.md`.
+
+- `ebuild … manifest` — ок: +1 DIST-строка (0.2.44), sha512 `17bca5c4…` сверен `sha512sum` по
+  фактическому тарболу; AUX не добавлялись (thin-manifests).
+- `REQUIRED_USE` через `portage.dep.check_required_use`: реальный USE-набор (`hip tui desktop
+  build-online` из package.use + дефолты) — ** истина**; негативные контроли (desktop без
+  build-online, vision без hip, cuda+hip, tui без python) — ложь.
+- Фазы `setup unpack prepare configure clean` — **rc=0**: `prepare` применил оба патча
+  (`Applying strata-0.2.44-…` ×2), `unpack` прошёл по retry-пути (11.4), engine-configure дошёл до
+  «Build files have been written» (`STRATA_BUILD_TESTS=OFF`, arch gfx1100, `tests: OFF` эхо).
+  Vision-пас намеренно НЕ в этом наборе: он конфигурируется в `src_compile`
+  (`strata_vision_build cpu/hip`, `strata-0.2.44.ebuild:1135-1141`). Шум «error: file /etc/gitconfig
+  unwritable» в начале `setup` — среда (воспроизводится и на чистом 0.2.40, rc=0), не из пакета.
+
+**Ожидания после первого merge 0.2.44** (обновляют чек-лист 10.9/строку 13 таблицы там же):
+
+- каталог движка `…/components/engine/0.1.96-linux-x86_64-hip-rx7900` (BUILD.json `version
+  0.1.96`, `source` несёт первые 12 символов `STRATA_TAG_COMMIT` — т.е. `4e98756a51a6…`;
+  тот же sha уходит в staging desktop-контрола);
+- `/usr/bin` **без** `strata-load`/`strata-concurrent`/`strata-overlap` при `USE=-test` (гейт #6731,
+  фикс 10.13/`c7c5114` жив в 0.2.44);
+- **48** `.py` в `/usr/lib64/strata/tools` (11.3 — не 50!);
+- RUNPATH компонентов по-прежнему только `$ORIGIN` (на этот раз это удерживает и апстрим, 11.2).
+
+**Статус:** full merge/compile на карте на момент написания НЕ выполнялся — по рецепту «проверка
+без сборки» этого достаточно для commit; подтверждение сборки — за владельцем (повторный `emerge`
+и те же три сверки состава). До первого успешного merge старые эбилды не трогаются.

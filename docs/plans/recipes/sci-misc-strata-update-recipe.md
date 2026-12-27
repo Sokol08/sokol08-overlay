@@ -6,7 +6,13 @@
   PATCH_PV, ENGINE_PV, wmma-bf16, disable-updater, amdgpu_targets, cargo vendor / Cargo.lock,
   option(STRATA_*), fuzz, CMakeCache, REQUIRED_USE.
 - Статус: active. Подтверждён: 2026-12-24 (коммит 1542bbf: 0.2.40 + пин 715c2c3b + cargo-retry в
-  релизе; дрейф 0.2.32→0.2.40 через 8 релизов) и 2026-12-17 (коммит e19871a: 0.2.32 + пин 4f07a6b1).
+  релизе; дрейф 0.2.32→0.2.40 через 8 релизов), 2026-12-17 (коммит e19871a: 0.2.32 + пин 4f07a6b1)
+  и 2026-12-27 (волна 0.2.44: тег v0.2.44 = `4e98756a…`, `v0.2.44^{}` = `464a7bde…` = tip main ⇒
+  релиз-дерево == live-дерево; тела обоих патчей byte-identical ⇒ только переименование + заголовки;
+  битый time-macros приехал ВНУТРЬ тега снова — retry подтверждён фазой `unpack`;
+  инвентарь option идентичен 0.2.40; поправка счёта tools-closure: 48 .py = 46 unique + 2, а не
+  50; новый апстрим-факт `-fno-rtlib-add-rpath` держит $ORIGIN-only линии; фазы setup→configure rc=0,
+  full merge не выполнялся; коммит — за владельцем после ревью).
   Версия-контекст: EAPI-8 эбилд поверх ROCm 10.2 (`hip-10.2.0-r1`, llvm_slot_23,
   `hipconfig --hipclangpath` → `/usr/lib/rocm-llvm/bin` = clang 24), gfx1100/RX 7900 XTX.
   source: ses_d82709529ffevMC46YSKmOyiNR (делегация: разведка → эбилд → фазы → live-пин).
