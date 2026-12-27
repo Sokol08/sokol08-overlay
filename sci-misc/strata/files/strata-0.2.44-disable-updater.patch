@@ -1,0 +1,54 @@
+# Обновления ставит Portage: дефолтный feed у движка и updater-эндпоинты tauri-приложения
+# обнуляются.  МЕХАНИЗМ остаётся: подписанный фид по-прежнему принимается (update_keys.json /
+# STRATA_UPDATE_FEED), убирается только дефолтный URL.
+#
+# = pf4public files/strata-disable-updater.patch (обе хунки), перегенерировано под v0.2.28:
+# путь терминала в 0.2.16+ переехал strata_cli/update_cmd.py -> terminal/strata_cli/update_cmd.py
+# (DEFAULT_FEED :35), endpoints tauri :69-71.  Наш 0.2.15-аналог (sci-ml/strata/files/
+# strata-0.2.15-disable-updater.patch) содержал только python-половину - для 0.2.28 с USE=desktop
+# нужны обе, поэтому выбрана версия pf4public, а не 0.2.15.  Ребейзы 0.2.29 и 0.2.32 тело не меняли.
+#
+# Ребейз на v0.2.40 (2026-12-24, позиция B линии STRATA-UPDATE-2): ТЕЛО ПЕРЕГЕНЕРИРОВАНО под дерево
+# 0.2.40, а не скопировано с 0.2.32 - dry-run старого патча давал «Hunk #1 succeeded at 33 (offset
+# 1 line)».  Сдвиг ровно на одну строку, причина прочитана из дерева: апстрим добавил `import sys`
+# в терминал (terminal/strata_cli/update_cmd.py:30), из-за чего DEFAULT_FEED переехал :35 -> :36.
+# Якоря v0.2.40: terminal/strata_cli/update_cmd.py - хунка @@ -33,7 (DEFAULT_FEED = :36);
+# app/desktop/src-tauri/tauri.conf.json - хунка @@ -66,9 без изменений («endpoints» остаётся :69,
+# файл байт-identical 0.2.32 -> 0.2.40).
+#
+# Чем сверялось: тело снято применением 0.2.32-патча к копии затронутых файлов дерева 0.2.40 и
+# diff'ом с них же (scratch/tools/regen_patch.sh).  Итоговая проверка: `patch -p1 -d <дерево 0.2.40>
+# --dry-run -F0` rc=0, обе хунки точно по якорям, без fuzz и без offset.  Тот же dry-run годится для
+# live-пина 9999: его дерево тождественно релизному (тот же коммит 715c2c3b...).
+#
+# Ре-верификация на v0.2.44 (2026-12-27, волна STRATA-UPDATE-3): оба патчаных файла BYTE-IDENTICAL
+# 0.2.40 -> 0.2.44 (update_cmd.py: DEFAULT_FEED :36; tauri.conf.json: endpoints :69, pubkey :68,
+# installMode :73), ханки НЕ менялись: `patch -p1 --dry-run -F0` по дереву Strata-0.2.44 rc=0,
+# обе хунки точно по якорям (@@ -33,7 / @@ -66,9), без fuzz, без offset. Копия заведена как
+# files/strata-0.2.44-disable-updater.patch (тело и хедер без изменений, кроме этого абзаца и
+# имени). Live-пина не касается ничего нового: v0.2.44^{} = 464a7bde... одновременно и tip main
+# (прочитано 2026-12-27), тот же dry-run годится и для 9999 - пары деревьев снова тождественны.
+--- a/terminal/strata_cli/update_cmd.py
++++ b/terminal/strata_cli/update_cmd.py
+@@ -33,7 +33,7 @@
+ 
+ #: Where the feed is read when nothing else is set: the files of the latest GitHub release of Niko1221/Strata (the same folder the
+ #: one-line installers use). Only a feed signed with a key in update_keys.json (or STRATA_UPDATE_TRUSTED_KEYS) is accepted.
+-DEFAULT_FEED = "https://github.com/Niko1221/Strata/releases/latest/download/strata-feed.json"
++DEFAULT_FEED = ""
+ ENV_FEED = "STRATA_UPDATE_FEED"
+ 
+ ENV_APP_VERSION = "STRATA_APP_VERSION"
+--- a/app/desktop/src-tauri/tauri.conf.json
++++ b/app/desktop/src-tauri/tauri.conf.json
+@@ -66,9 +66,7 @@
+   "plugins": {
+     "updater": {
+       "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEI2QjA5OTk5MDU1MjFGNUUKUldSZUgxSUZtWm13dHNGRU40N2xOUjdZZGpvcGl0NTB2WGxnS3VTc2RlakpSbnBxUkxndHNFY0oK",
+-      "endpoints": [
+-        "https://github.com/Niko1221/Strata/releases/latest/download/latest.json"
+-      ],
++      "endpoints": [],
+       "windows": {
+         "installMode": "passive"
+       }
