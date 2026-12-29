@@ -111,6 +111,11 @@
 #     apps/solidcraft-cli/Cargo.toml:47): крошечный crate, а выключить - значит обещать --profile и
 #     не дать его.
 #   backend-occt: см. абзац про OpenCASCADE.
+#   doc: не вводим. В ::gentoo profiles/use.desc:69 doc = "Add extra documentation (API, Javadoc)",
+#     а здесь ставятся обычные тексты самого релиза - 11 файлов, ~630 KB, никакой сборки docs не
+#     нужно; флаг, который ничего не экономит, только плодит лишние USE-расширения. 109 MiB каталога
+#     docs/ из дерева не ставятся ни с каким флагом. (Первая же попытка gated'нуть это `use doc`
+#     уронила install 2026-12-29: doc в IUSE не был.)
 #   web/wasm (apps/solidcraft-web: trunk + wasm32-unknown-unknown + профиль web-release),
 #     apps/solidcraft-quicklook (macOS Quick Look) и apps/ui-kit-gallery - вне Linux-пакета;
 #     python/-клиент (pure python, но его _download.py тянет бинарники solidcraft.io) требует своего
@@ -196,15 +201,22 @@
 # zstd-sys офлайн даёт "-L native=/usr/lib64 -l zstd" при удалённых C-источниках (системный zstd
 # доказан), cargo check для wgpu-types и naga-types проходит (path-замена wgpu компилируется);
 # .desktop проходят desktop-file-validate, metainfo и mime-xml - xmllint.
-# НЕ ПРОВЕРЕНО: сборка до конца (оба бинарника), USE=test и реальная установка файлов. Начать сборку
-# удалось - `ebuild … compile` доходит до "Compiling solidcore-meshfit/solidcore-blend/…" с верными
-# флагами профиля (-C opt-level=3 -C linker-plugin-lto -C codegen-units=16) и с подменённым wgpu
-# ("Fresh wgpu v30.0.2 (<WORKDIR>/wgpu-b658…)"), но дальше процесс умирает: на этой коробке в RAM
-# лежит модель, MemAvailable 1.3-5.7 GiB из 62, без swap, а cargo в cgroup с MemoryMax=3.5G
-# забивается oom-kill'ом (journalctl: "scope: Failed with result 'oom-kill'"). Пик этого билда -
-# линковка solidcore с thin-LTO, так что нужен или свободный RAM, или -j2..-j4 и терпение.
-# Команда проверки утром: emerge -av1 media-gfx/solidcraft, затем equery f media-gfx/solidcraft и
-# /usr/bin/solidcraft-cli commands (работает и с USE=-gui).
+# ПРОВЕРЕНО СБОРКОЙ (2026-12-29, настоящий emerge на этой коробке): компиляция запрошенного набора
+# проходит целиком - "Finished `release` profile [optimized] target(s) in 21m 10s" и "Source
+# compiled". Упало только в install: "USE Flag 'doc' not in IUSE" из-за `use doc` (cargo.eclass:61
+# дописывает в IUSE сам debug, поэтому `use debug` не падал, а doc eclass не даёт). Исправлено
+# 2026-12-30: doc-условия нет вовсе, маленький набор текстов ставится всегда (комментарий в
+# src_install). После правки фаза install прогнана локально на заглушках-ELF в ${S}/target/release
+# (для прогона install без root: маркеры фаз .compiled/.tested в ${BUILD_DIR}, и свои
+# PORTAGE_INST_UID/PORTAGE_INST_GID, иначе dobin/doins делают chown root и падают). ${D} вышла как
+# задумано: /usr/bin/{solidcraft,solidcraft-cli}, 40 иконок hicolor = 8 размеров x (1 app +
+# 4 mimetype), 2 .desktop (desktop-file-validate OK), mime/packages-xml и metainfo с подставленной
+# датой (xmllint OK), 11 файлов в /usr/share/doc. Единственный QA Notice той прогонки - "Pre-stripped
+# files found" на самих заглушках: у [profile.release] этого выпуска strip нет, поэтому на настоящих
+# бинарниках его не будет.
+# НЕ ПРОВЕРЕНО: src_test (под USE=test), USE=debug и реальный запуск GUI-бинарника в сессии.
+# Как перепроверить: emerge --resume - portage находит маркеры фаз в старом WORKDIR и начинает сразу
+# с install; если WORKDIR убрали, полная сборка снова ~21 мин (на занятой памяти - MAKEOPTS="-j4").
 # При первом же emerge будет и предсказуемая QA-строка eclass'а "QA Notice: This package uses a
 # very large number of CRATES" - на 813 crate'ах она появляется всегда (порог 300), crate-tarball
 # для неё требует своего диста на зеркалах, поэтому оставлены отдельные .crate.
@@ -1244,14 +1256,15 @@ src_install() {
 		doins "${T}/${MY_APP_ID}.metainfo.xml" || die
 	fi
 
+	# Флага doc нет: файлов всего ~630 KB (ATTRIBUTION.md 364 KB, docs/mcp.md 148 KB), и это тексты
+	# самого релиза, а не "extra documentation (API, Javadoc)", как doc описан в ::gentoo
+	# profiles/use.desc:69. Ставим всё, кроме docs/: этот каталог в дереве весит 109 MiB
+	# (book-источники со скриншотами) и не ставится вовсе - остальное читается на docs.solidcraft.io.
+	# ATTRIBUTION.md рядом с лицензиями, потому что это список атрибутов CC0- и шрифтов-файлов,
+	# которые в /usr/share/doc и в бинарник входят (header "ЛИЦЕНЗИИ").
 	einstalldocs
 	dodoc LICENSE-MIT LICENSE-APACHE LICENSE-BRAND THIRD-PARTY-LICENSES.txt
-
-	if use doc; then
-		# docs/ в дереве весит 109 MiB (book-источники и скриншоты) - ставим только несколько
-		# текстовых файлов, остальное читается на docs.solidcraft.io
-		dodoc ATTRIBUTION.md CONTRIBUTING.md docs/building.md docs/mcp.md docs/privacy.md
-	fi
+	dodoc ATTRIBUTION.md CONTRIBUTING.md docs/building.md docs/mcp.md docs/privacy.md
 }
 
 pkg_preinst() {

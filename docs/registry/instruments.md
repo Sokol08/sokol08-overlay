@@ -100,7 +100,7 @@
 - Проверка, что пакет владеет python-пакетом, а не просто «файлы на диске есть»:
   `equery f sci-misc/strata | grep -c '^/usr/lib64/strata/tools/.*[.]py$'` → 44, и
   `PYTHONPATH=/usr/lib64/strata python3 -c 'import tools.gguf_reader'`. Файлы, положенные руками,
-  портage удалит при следующем unmerge — такие подстилки masquerade под рабочую установку.
+  portage удалит при следующем unmerge — такие подстилки masquerade под рабочую установку.
 - Границы: приём не про strata — любой ebuild, ставящий python-пакеты рядом с `docs`/`doc`.
 
 ## Сравнение патчей дистрибутива с нашим: сухой прогон + содержательная дифф-сверка (2026-12-11, линия STRATA-PATCHES)
@@ -298,6 +298,24 @@
   берут make.conf). Дисты, скачанные в приватный DISTDIR, корневой portage не видит: перед merge
   их надо `rsync`-нуть в настоящий DISTDIR (хэши Manifest от этих же файлов, совпадут).
 - см. `docs/plans/recipes/media-gfx-solidcraft-add-recipe.md`.
+
+## Install-фаза эбилда без root и без компиляции: маркеры фаз + PORTAGE_INST_UID (2026-12-30, линия SOLIDCRAFT-EBUILD)
+- Назначение: проверить `src_install` (состав `${D}`, `doins`/`dobin`-пути, QA-заметки) и поймать
+  `use <flag>` вне IUSE, не пересобирая пакет 20+ минут и не имея `sudo`.
+- Использование: (1) portage пропускает выполненные фазы по маркерам-файлам в `${BUILD_DIR}`
+  (`.unpacked`, `.prepared`, `.configured`, `.compiled`, `.tested`) — но `ebuild … install` добирает
+  **все пропущенные** фазы, поэтому сначала `touch "${BUILD_DIR}"/.compiled "${BUILD_DIR}"/.tested`,
+  иначе стартует компиляция; (2) под `dobin` кладём заглушки: `cp /bin/date
+  "${S}/$(cargo_target_dir)/<bin>"`, где `cargo_target_dir` - это `${CARGO_TARGET_DIR:-target}/<abi>`
+  плюс `debug`/`release` (`cargo.eclass:486-490`); (3) падение `install -o 0 -g 0 … Operation not
+  permitted` снимается своими `PORTAGE_INST_UID=$(id -u) PORTAGE_INST_GID=$(id -g)`
+  (`ebuild-helpers/dobin:32`). После этого install даёт rc=0, «Final size of installed tree» и QA-
+  список, а `${D}` разбирается `find ${D} -mindepth 2`.
+- Границы: QA-вывод про заглушки врёт («Pre-stripped files found» — `/bin/date` уже stripped);
+  `pkg_preinst`/`postinst` (xdg-базы) всё равно требуют root; ошибка `use <flag>` вне IUSE ловится
+  только в самой фазе (`phase-helpers.sh:276`) — `setup/prepare/configure` её не показывают, а
+  `repoman` на этой коробке не installed.
+- см. шаг 8 в `docs/plans/recipes/media-gfx-solidcraft-add-recipe.md`.
 
 ## Офлайн-резолв графа cargo без merge: повторить cargo_src_unpack руками (2026-12-26, линия SOLIDCRAFT-EBUILD)
 - Назначение: проверить, что `CRATES` в эбилде полный и что git/path-подмены попадают в граф, - без

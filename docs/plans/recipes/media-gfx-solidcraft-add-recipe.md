@@ -6,15 +6,16 @@
   кускам сборки, а не по named-фичам. Поисковые слова: cargo.eclass, CRATES, GIT_CRATES,
   `ZSTD_SYS_USE_PKG_CONFIG`, `[patch.crates-io]`, nfpm.yaml, dlopen-зависимости, eclass cargo
   vendor, thin-manifests, PORTAGE_CONFIGROOT.
-- Статус: active (портянка добавлена 2026-12-26, `media-gfx/solidcraft/solidcraft-0.72.1.ebuild`).
+- Статус: active, **собрано и установлено** (портянка добавлена 2026-12-26, первая успешная сборка
+  2026-12-29: `Finished 'release' profile [optimized] target(s) in 21m 10s`).
   Проверено без root и без merge: fetch + Manifest всех 815 дистов и сверка их хэшей по файлам,
   фазы `setup unpack prepare configure`, офлайн-резолв всего графа (938 пакетов), `cargo tree` для
   обоих наборов feature'ов, офлайн-компиляция `zstd-sys` (доказательство системного zstd) и
   `cargo check` патченных `wgpu-types`/`naga-types`.
-  Сборку начать удалось: `ebuild … compile` доходит до компиляции crate`ов `solidcore` с верными
-  флагами профиля, но в cgroup с `MemoryMax=3.5G` её убивает oom-kill (на коробке `MemAvailable`
-  1.3–5.7 GiB из 62, swap 0). Целиком не собрано; пик билда — линковка `solidcore` с thin-LTO.
-  Этот факт записан и в шапке эбилда.
+  Первый `emerge` дошёл до конца компиляции и упал в install на `USE Flag 'doc' not in IUSE` —
+  эбилд вызывал `use doc`, а `doc` в IUSE не был (`debug` не падал, потому что его дописывает
+  `cargo.eclass:61`). Исправлено 2026-12-30: gating'а docs нет, маленький набор текстов ставится
+  всегда; фаза install после этого прогнана локально (см. шаг 8) и даёт ровно ожидаемый `${D}`.
 
 ## Что сработало (по шагам)
 
@@ -79,6 +80,28 @@
    `SolidCraft-Brand`, потому что эбилд ставит иконки и `.desktop` из бренд-материалов.
    Шрифты в бинарнике дают OFL-1.1/UbuntuFontLicense-1.0/BitstreamVera; сверяться надо с
    `ATTRIBUTION.md`, а не с README.
+8. **Прогон install-фазы без root и без пересборки** (так ловятся `use <flag>` вне IUSE, кривые
+   пути `doins`/`dobin` и состав `${D}`). Три части:
+   (а) `ebuild <ebuild> install` добирает **все пропущенные предыдущие фазы**, т.е. молча начинает
+   получасовую компиляцию. Лечится фиктивными маркерами фаз: portage помнит выполненные фазы файлами
+   в `${BUILD_DIR}` — `.unpacked`, `.prepared`, `.configured`, `.compiled`, `.tested` (отсюда и
+   сообщение «It appears that 'compile' has already executed… Remove '…/.compiled' to force»).
+   `touch ${BUILD_DIR}/.compiled ${BUILD_DIR}/.tested` — и `ebuild … install` идёт сразу в install;
+   (б) подложить под `dobin` заглушки: кладём в `${S}/$(cargo_target_dir)` копии любого ELF
+   (`cp /bin/date solidcraft solidcraft-cli`), чтобы `dobin`/QA/`estrip` прошли как на настоящих
+   бинарниках. Путь считает eclass: `${CARGO_TARGET_DIR:-target}/<abi>/<usex debug debug release>`
+   (`cargo.eclass:486-490`), т.е. без `CARGO_TARGET_DIR` это `${S}/target/release`;
+   (в) без root `dobin`/`doins` падают на `install -o 0 -g 0 … Operation not permitted` (`dobin`
+   подставляет `${PORTAGE_INST_UID:-0}`/`${PORTAGE_INST_GID:-0}`, `ebuild-helpers/dobin:32`).
+   Задаём свои: `PORTAGE_INST_UID=$(id -u) PORTAGE_INST_GID=$(id -g)`. Тогда install заканчивается
+   rc=0, печатает «Final size of installed tree» и QA-заметки, а `${D}` разбирается руками:
+   `find ${D} -mindepth 2` → `/usr/bin/{solidcraft,solidcraft-cli}`, 40 иконок hicolor, 2 `.desktop`,
+   mime-xml, metainfo, 11 файлов в `/usr/share/doc`. Единственный QA Notice на заглушках —
+   «Pre-stripped files found» (`/bin/date` уже stripped); на настоящих бинарниках его не будет, т.к.
+   у `[profile.release]` этого выпуска `strip` не задан (`Cargo.toml:433-439`).
+   Побочный выход: `use <flag>` вне IUSE portage ловит только в самой фазе (`phase-helpers.sh:276`),
+   поэтому `ebuild … setup/prepare/configure` такой ошибки не покажут, а `repoman` на этой коробке
+   не installed.
 
 ## Чего сознательно НЕ делали (и почему это не «забыли»)
 
@@ -93,14 +116,21 @@
   sci-misc/strata, здесь её нет намеренно (релизы выходят часто, тег = коммит релиза).
 - `dev-python/solidcraft` (python-клиент из `python/`): `python/_download.py` тянет бинарники с
   solidcraft.io, нужен патч — отложено.
+- `USE=doc`: под `doc` в `::gentoo profiles/use.desc:69` понимается «extra documentation (API,
+  Javadoc)», а здесь ставятся обычные тексты релиза — 11 файлов, ~630 KB, ничего собирать не нужно.
+  Первая попытка gated'нуть их `if use doc` стоила падения install (`doc` не был в IUSE); теперь
+  doc-условия нет вовсе, а `docs/` на 109 MiB (book-источники со скриншотами) не ставится ни с каким
+  флагом.
 
-## Порядок утрам (когда есть root и свободная память)
+## Что делать после падения install (проверено 2026-12-29/30)
 
-1. Ночные дисты лежат в `/var/tmp/sc-dist` (462 МБ, 815 файлов). Перенести их в настоящий DISTDIR,
-   чтобы не качать заново:
-   `sudo rsync -a /var/tmp/sc-dist/ /var/cache/distfiles/ && sudo chown -R portage:portage /var/cache/distfiles`
-   (хэши в Manifest совпадут: они посчитаны по этим же файлам).
-2. `emerge -av1 media-gfx/solidcraft` (при занятой памяти — `MAKEOPTS="-j6" emerge -av1 …`).
-3. `equery f media-gfx/solidcraft | grep -c '^/usr/share/icons/hicolor'` → 40 (8 размеров ×
-   (1 app-иконка + 4 mimetype)); `ls /usr/share/icons/hicolor/*/mimetypes | wc -l`; затем
-   `/usr/bin/solidcraft-cli commands | head` и, для GUI, `desktop-file-validate` уже пройден на дереве.
+1. Компиляция уже сделана и лежит в `${PORTAGE_TMPDIR}/media-gfx/solidcraft-0.72.1/work` (6.0 GiB) —
+   portage помнит выполненные фазы по маркерам в `${BUILD_DIR}`, поэтому `sudo emerge --resume`
+   начинает сразу с install (~секунды). Если WORKDIR убрали — полная сборка снова ~21 мин.
+2. Правка эбилда (`use doc` убран) на хэши дистов не влияет: Manifest пересоздавать не нужно.
+3. После успешного merge проверить: `equery f media-gfx/solidcraft | grep -c '^/usr/share/icons/hicolor'`
+   → 40, `ls /usr/share/doc/media-gfx/solidcraft-0.72.1` → 11 файлов,
+   `/usr/bin/solidcraft-cli commands | head` (работает и с `USE=-gui`), `solidcraft-cli mcp` для
+   агента, и запуск GUI.
+4. Ночные дисты всё ещё лежат в `/var/tmp/sc-dist` (462 МБ, 815 файлов); в настоящий DISTDIR их
+   можно не переносить, если emerge запускается с `DISTDIR=/var/tmp/sc-dist`.
